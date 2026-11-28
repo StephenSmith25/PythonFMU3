@@ -13,5 +13,5 @@ Prepare release $ARGUMENTS:
      (`git log <last tag>..master --oneline`); add any the PRs forgot.
 3. Run the full test suite.
 4. Open a PR titled "Release $ARGUMENTS" with the changelog section as its description.
-5. Stop there. Publishing to PyPI happens when Stephen creates the GitHub release after
+5. Stop there. Publishing to PyPI happens when a maintainer creates the GitHub release after
    merging (`.github/workflows/publish.yml`); never create the release or upload yourself.
