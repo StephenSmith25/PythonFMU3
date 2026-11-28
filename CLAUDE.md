@@ -77,4 +77,3 @@ runs the same thing locally.
   master (`git rebase --onto origin/master <last commit of the merged branch>`).
 - Fill in `.github/pull_request_template.md`. Add user-facing changes to the top section
   of `docs/changelog.md`.
-- Commit author: Stephen Smith <stephens2510@gmail.com>.
