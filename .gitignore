@@ -36,3 +36,7 @@ build/
 compile_commands.json
 *.idx
 .clangd
+
+# Claude Code: personal settings and notes stay out of git
+.claude/settings.local.json
+CLAUDE.local.md
