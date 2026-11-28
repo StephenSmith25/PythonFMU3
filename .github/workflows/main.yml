@@ -155,9 +155,11 @@ jobs:
         shell: bash -l {0}
 
   coverage:
-    # Line coverage of the Python package (including CLI/MCP/FMU subprocesses) and of the
-    # C++ wrapper (gcov), with floors just below the levels measured on 28 Nov 2026
-    # (Python 85.6 %, C++ 77.8 %, measured without fmpy). Raise the floors as tests are added.
+    # Line coverage of the Python package (including CLI/MCP/FMU subprocesses and the copy
+    # embedded in each FMU) and of the C++ wrapper (gcov), with floors just below the levels
+    # measured on 28 Nov 2026 (Python 90.3 %, C++ 89.4 %, without fmpy). cppfmu_cs.cpp is
+    # excluded: its SlaveInstance defaults are always overridden by PySlaveInstance.
+    # Raise the floors as tests are added.
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -183,13 +185,13 @@ jobs:
         env:
           PYTHONFMU3_REQUIRE_FMPY: '1'
         run: |
-          pytest pythonfmu3 --cov=pythonfmu3 --cov-report=term --cov-report=xml:coverage-python.xml \
-            --cov-fail-under=82
+          pytest pythonfmu3 --cov --cov-report=term --cov-report=xml:coverage-python.xml \
+            --cov-fail-under=87
 
       - name: C++ coverage
         run: |
           gcovr --root . build-cov --filter 'pythonfmu3/pythonfmu-export/src/(cppfmu|pythonfmu|shim)/' \
-            --txt --xml coverage-cpp.xml --fail-under-line 75
+            --exclude '.*/cppfmu_cs\.cpp' --txt --xml coverage-cpp.xml --fail-under-line 87
 
       - name: Archive coverage reports
         if: always()
