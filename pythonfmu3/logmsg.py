@@ -8,7 +8,6 @@ class LogMsg:
         self.debug = debug
 
     def __str__(self) -> str:
-        return "LogMsg(status={}, category={}, msg={}, debug={}".format(self.status, self.category, self.msg, self.debug)
+        return "LogMsg(status={}, category={}, msg={}, debug={})".format(self.status, self.category, self.msg, self.debug)
 
-
-
+    __repr__ = __str__

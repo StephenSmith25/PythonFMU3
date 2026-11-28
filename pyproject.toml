@@ -71,10 +71,15 @@ pythonfmu3 = [
 pythonfmu3 = ["pythonfmu-export/build/**", "**/__pycache__/*"]
 
 [tool.coverage.run]
-source = ["pythonfmu3"]
+# The package, and the copy of it embedded in each built FMU (resources/pythonfmu3/),
+# which is what runs when a test drives an FMU through the native wrapper
+include = ["*/pythonfmu3/*"]
 # CLI, MCP server, Studio worker and FMUs run in subprocesses; measure them too
 patch = ["subprocess"]
-omit = ["*/tests/*", "*/studio/templates/*"]
+omit = ["*/tests/*", "*/studio/templates/*", "*/site-packages/fmpy/*"]
+
+[tool.coverage.paths]
+source = ["pythonfmu3/", "*/resources/pythonfmu3/"]
 
 [tool.coverage.report]
 show_missing = true

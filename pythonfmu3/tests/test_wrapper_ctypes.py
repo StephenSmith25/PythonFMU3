@@ -86,5 +86,17 @@ def test_wrapper_enumeration(tmp_path):
     _run("enumeration", _extract(HERE / "slaves/pythonslave_enum.py", tmp_path))
 
 
+@pytest.fixture(scope="module")
+def faulty_slave(tmp_path_factory):
+    return _extract(HERE / "slaves/pythonslave_faulty.py", tmp_path_factory.mktemp("faulty"))
+
+
+@pytest.mark.parametrize("scenario", ["faulty", "faulty_returns", "logging"])
+def test_wrapper_error_paths_and_logging(scenario, faulty_slave):
+    """A failing or misbehaving model gives an error status and a log message, never a crash;
+    and the model's log messages reach the importer with their status and category."""
+    _run(scenario, faulty_slave)
+
+
 def test_wrapper_model_exchange(me_slave):
     _run("model_exchange", me_slave)
