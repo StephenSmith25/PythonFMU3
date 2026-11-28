@@ -295,5 +295,182 @@ elif scenario == "not_implemented":
     lib.fmi3FreeInstance(c)
     print("OK not_implemented", len(names))
 
+elif scenario in ("faulty", "faulty_returns", "logging"):
+    # tests/slaves/pythonslave_faulty.py picks its failure from PYTHONFMU3_FAULT, read in
+    # this same process. VRs: time 0, x 1, derx 2, i 3, i64 4, u64 5, b 6, s 7
+    import os
+    ERROR, FATAL = 3, 4
+    me_fn = lib.fmi3InstantiateModelExchange
+    me_fn.restype = C.c_void_p
+    me_fn.argtypes = [C.c_char_p, C.c_char_p, C.c_char_p, C.c_bool, C.c_bool, C.c_void_p, LOGCB]
+    for t, ct in [("Int64", C.c_int64), ("UInt64", C.c_uint64)]:
+        for op in ("Get", "Set"):
+            getattr(lib, f"fmi3{op}{t}").argtypes = [C.c_void_p, C.POINTER(C.c_uint32), C.c_size_t, C.POINTER(ct), C.c_size_t]
+    for name in ("GetContinuousStates", "GetContinuousStateDerivatives", "GetNominalsOfContinuousStates",
+                 "GetEventIndicators", "SetContinuousStates"):
+        getattr(lib, f"fmi3{name}").argtypes = [C.c_void_p, C.POINTER(C.c_double), C.c_size_t]
+    lib.fmi3GetNumberOfContinuousStates.argtypes = [C.c_void_p, C.POINTER(C.c_size_t)]
+    lib.fmi3GetNumberOfEventIndicators.argtypes = [C.c_void_p, C.POINTER(C.c_size_t)]
+    lib.fmi3SetTime.argtypes = [C.c_void_p, C.c_double]
+    lib.fmi3UpdateDiscreteStates.argtypes = [C.c_void_p] + [C.POINTER(C.c_bool)] * 5 + [C.POINTER(C.c_double)]
+    lib.fmi3SerializedFMUStateSize.argtypes = [C.c_void_p, C.c_void_p, C.POINTER(C.c_size_t)]
+    lib.fmi3SerializeFMUState.argtypes = [C.c_void_p, C.c_void_p, C.POINTER(C.c_ubyte), C.c_size_t]
+    lib.fmi3DeserializeFMUState.argtypes = [C.c_void_p, C.POINTER(C.c_ubyte), C.c_size_t, C.POINTER(C.c_void_p)]
+
+    def fresh(model_exchange=False, init=True):
+        os.environ.pop("PYTHONFMU3_FAULT", None)
+        logs.clear()
+        if model_exchange:
+            c = me_fn(b"me", b"", str(fmu_dir / "resources").encode(), False, True, None, logger)
+        else:
+            c = instantiate()
+        assert c, logs
+        if init:
+            assert lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0) == 0
+            assert lib.fmi3ExitInitializationMode(c) == 0
+        return c
+
+    def expect_failure(fault, call, c, statuses=(ERROR, FATAL), text=None):
+        os.environ["PYTHONFMU3_FAULT"] = fault
+        logs.clear()
+        st = call(c)
+        os.environ.pop("PYTHONFMU3_FAULT", None)
+        assert st in statuses, (fault, st, logs)
+        text = text or f"injected failure in {fault}"
+        assert any(text in m for _, _, m in logs), (fault, logs)
+        lib.fmi3FreeInstance(c)
+
+    d1, i1, l1, u1, b1, s1 = (C.c_double * 1)(), (C.c_int32 * 1)(), (C.c_int64 * 1)(), (C.c_uint64 * 1)(), (C.c_bool * 1)(), (C.c_char_p * 1)(b"v")
+    flags = [C.c_bool() for _ in range(5)]
+    t_next = C.c_double()
+    n = C.c_size_t()
+
+    def update(c):
+        return lib.fmi3UpdateDiscreteStates(c, *[C.byref(f) for f in flags], C.byref(t_next))
+
+    def get_state(c):
+        state = C.c_void_p()
+        os.environ.pop("PYTHONFMU3_FAULT", None)
+        assert lib.fmi3GetFMUState(c, C.byref(state)) == 0
+        return state
+
+    if scenario == "faulty":
+        cs_calls = {
+            "get_float64": lambda c: lib.fmi3GetFloat64(c, vrs(1), 1, d1, 1),
+            "get_int32": lambda c: lib.fmi3GetInt32(c, vrs(3), 1, i1, 1),
+            "get_int64": lambda c: lib.fmi3GetInt64(c, vrs(4), 1, l1, 1),
+            "get_uint64": lambda c: lib.fmi3GetUInt64(c, vrs(5), 1, u1, 1),
+            "get_boolean": lambda c: lib.fmi3GetBoolean(c, vrs(6), 1, b1, 1),
+            "get_string": lambda c: lib.fmi3GetString(c, vrs(7), 1, s1, 1),
+            "set_float64": lambda c: lib.fmi3SetFloat64(c, vrs(1), 1, d1, 1),
+            "set_int32": lambda c: lib.fmi3SetInt32(c, vrs(3), 1, i1, 1),
+            "set_int64": lambda c: lib.fmi3SetInt64(c, vrs(4), 1, l1, 1),
+            "set_uint64": lambda c: lib.fmi3SetUInt64(c, vrs(5), 1, u1, 1),
+            "set_boolean": lambda c: lib.fmi3SetBoolean(c, vrs(6), 1, b1, 1),
+            "set_string": lambda c: lib.fmi3SetString(c, vrs(7), 1, s1, 1),
+            "do_step": lambda c: step(c, 0.0, 0.1)[0],
+            "terminate": lambda c: lib.fmi3Terminate(c),
+            "_get_fmu_state": lambda c: lib.fmi3GetFMUState(c, C.byref(C.c_void_p())),
+        }
+        for fault, call in cs_calls.items():
+            expect_failure(fault, call, fresh())
+        # failing during initialisation
+        expect_failure("enter_initialization_mode",
+                       lambda c: lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0), fresh(init=False))
+        c = fresh(init=False)
+        assert lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0) == 0
+        expect_failure("exit_initialization_mode", lambda c: lib.fmi3ExitInitializationMode(c), c)
+        # state functions need a valid state first
+        c = fresh()
+        state = get_state(c)
+        expect_failure("_set_fmu_state", lambda c: lib.fmi3SetFMUState(c, state), c)
+        for fault, call in [
+            ("_fmu_state_to_bytes", lambda c, s: lib.fmi3SerializedFMUStateSize(c, s, C.byref(n))),
+            ("_fmu_state_to_bytes", lambda c, s: lib.fmi3SerializeFMUState(c, s, (C.c_ubyte * 64)(), 64)),
+        ]:
+            c = fresh()
+            s = get_state(c)
+            expect_failure(fault, lambda c: call(c, s), c)
+        c = fresh()
+        expect_failure("_fmu_state_from_bytes",
+                       lambda c: lib.fmi3DeserializeFMUState(c, (C.c_ubyte * 2)(*b"{}"), 2, C.byref(C.c_void_p())), c)
+        # Model Exchange callbacks
+        me_calls = {
+            "get_continuous_states": lambda c: lib.fmi3GetContinuousStates(c, d1, 1),
+            "get_continuous_state_derivatives": lambda c: lib.fmi3GetContinuousStateDerivatives(c, d1, 1),
+            "set_continuous_states": lambda c: lib.fmi3SetContinuousStates(c, d1, 1),
+            "get_nominals_of_continuous_states": lambda c: lib.fmi3GetNominalsOfContinuousStates(c, d1, 1),
+            "get_event_indicators": lambda c: lib.fmi3GetEventIndicators(c, None, 0),
+            "get_number_of_continuous_states": lambda c: lib.fmi3GetNumberOfContinuousStates(c, C.byref(n)),
+            "get_number_of_event_indicators": lambda c: lib.fmi3GetNumberOfEventIndicators(c, C.byref(n)),
+            "set_time": lambda c: lib.fmi3SetTime(c, 0.5),
+            "update_discrete_states": update,
+        }
+        for fault, call in me_calls.items():
+            expect_failure(fault, call, fresh(model_exchange=True))
+        print("OK faulty", len(cs_calls) + len(me_calls) + 6)
+
+    elif scenario == "faulty_returns":
+        # unusual but legal return values
+        c = fresh()
+        os.environ["PYTHONFMU3_FAULT"] = "step_warning"
+        st, ehn, term, early, last = step(c, 0.0, 0.1)
+        assert st == 1 and last == 0.0, (st, last)          # fmi3Warning, step not completed
+        lib.fmi3FreeInstance(c)
+        c = fresh(model_exchange=True)
+        os.environ["PYTHONFMU3_FAULT"] = "next_event"
+        assert update(c) == 0 and flags[4].value and t_next.value == 2.5, (flags[4].value, t_next.value)
+        lib.fmi3FreeInstance(c)
+        # and invalid ones: error status and a message, never a crash
+        c = fresh()
+        expect_failure("step_bad_status", lambda c: step(c, 0.0, 0.1)[0], c, text="[do_step] status")
+        expect_failure("bad_list", lambda c: lib.fmi3GetEventIndicators(c, None, 0),
+                       fresh(model_exchange=True), text="must return a list")
+        expect_failure("bad_next_event", update, fresh(model_exchange=True), text="nextEventTime")
+        c = fresh()
+        s = get_state(c)
+        expect_failure("not_bytes", lambda c: lib.fmi3SerializedFMUStateSize(c, s, C.byref(n)), c,
+                       text="must return bytes")
+        c = fresh()
+        s = get_state(c)
+        expect_failure("not_bytes", lambda c: lib.fmi3SerializeFMUState(c, s, (C.c_ubyte * 64)(), 64), c,
+                       text="must return bytes")
+        # a buffer smaller than fmi3SerializedFMUStateSize said is an error, not an overflow
+        c = fresh()
+        s = get_state(c)
+        assert lib.fmi3SerializedFMUStateSize(c, s, C.byref(n)) == 0 and n.value > 4
+        logs.clear()
+        assert lib.fmi3SerializeFMUState(c, s, (C.c_ubyte * 4)(), 4) == ERROR
+        assert any("buffer is smaller" in m for _, _, m in logs), logs
+        lib.fmi3FreeInstance(c)
+        print("OK faulty_returns")
+
+    else:  # logging
+        os.environ["PYTHONFMU3_FAULT"] = "log"
+        logs.clear()
+        c = instantiate()
+        assert c
+        lib.fmi3SetDebugLogging.argtypes = [C.c_void_p, C.c_bool, C.c_size_t, C.POINTER(C.c_char_p)]
+        # messages logged in the model's constructor arrive with the first call that flushes them
+        lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0)
+        lib.fmi3ExitInitializationMode(c)
+        logs.clear()
+        assert step(c, 0.0, 0.1)[0] == 0
+        got = {(s, cat, m) for s, cat, m in logs}
+        assert (0, "logStatusOk", "do_step: info") in got or (0, "logAll", "do_step: info") in got, got
+        assert any(s == 1 and m == "do_step: warning" and cat == "logStatusWarning" for s, cat, m in got), got
+        assert any(cat == "logCustom" and m == "do_step: custom" for s, cat, m in got), got
+        assert any(m == "do_step: non-ascii °C ✓" for _, _, m in got), got
+        assert any(m == "do_step: debug" for _, _, m in got), got      # loggingOn=True at instantiation
+        # with debug logging switched off, debug messages are dropped and the rest still arrive
+        assert lib.fmi3SetDebugLogging(c, False, 0, None) == 0
+        logs.clear()
+        step(c, 0.1, 0.1)
+        msgs = [m for _, _, m in logs]
+        assert "do_step: debug" not in msgs and "do_step: warning" in msgs, msgs
+        lib.fmi3FreeInstance(c)
+        os.environ.pop("PYTHONFMU3_FAULT", None)
+        print("OK logging")
+
 else:
     raise SystemExit(f"unknown scenario {scenario}")
