@@ -7,23 +7,25 @@
 
 #include <exception>
 #include <limits>
+#include <string>
 
-#define NOT_IMPLEMENTED throw std::logic_error("function " + std::string(__func__) + " not implemented")
-
+// Unsupported FMI functions log and return fmi3Error. They must never throw: an exception
+// leaving an extern "C" function calls std::terminate and kills the importer's process.
+#define NOT_IMPLEMENTED(instance) return notImplemented((instance), __func__)
 
 #define NOT_IMPLEMENTED_GETTER(suffix, var) fmi3Status fmi3Get##suffix( \
     fmi3Instance c, \
     const fmi3ValueReference vr[], \
     size_t nValueReferences, \
     var values[], \
-    size_t nValues) { NOT_IMPLEMENTED;}  
+    size_t nValues) { NOT_IMPLEMENTED(c); }
 
 #define NOT_IMPLEMENTED_SETTER(suffix, var) fmi3Status fmi3Set##suffix ( \
     fmi3Instance c, \
     const fmi3ValueReference vr[], \
     size_t nValueReferences, \
     const var values[], \
-    size_t nValues) { NOT_IMPLEMENTED;}  
+    size_t nValues) { NOT_IMPLEMENTED(c); }
 
 namespace
 {
@@ -63,6 +65,15 @@ struct Component
     // Co-simulation
     std::unique_ptr<cppfmu::SlaveInstance> slave;
 };
+
+fmi3Status notImplemented(fmi3Instance instance, const char* function) noexcept
+{
+    if (instance != nullptr) {
+        const std::string message = std::string("FMI function not supported: ") + function;
+        reinterpret_cast<Component*>(instance)->logger.Log(fmi3Error, "cppfmu", message.c_str());
+    }
+    return fmi3Error;
+}
 } // namespace
 
 
@@ -939,7 +950,7 @@ fmi3Status fmi3GetClock(fmi3Instance instance,
     size_t nValueReferences,
     fmi3Clock values[])
 {
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3SetClock(fmi3Instance instance,
@@ -947,7 +958,7 @@ fmi3Status fmi3SetClock(fmi3Instance instance,
     size_t nValueReferences,
     const fmi3Clock values[])
 {
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3GetBinary(fmi3Instance instance,
@@ -958,7 +969,7 @@ fmi3Status fmi3GetBinary(fmi3Instance instance,
     size_t nValues)
 {
 
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3SetBinary(fmi3Instance instance,
@@ -968,14 +979,14 @@ fmi3Status fmi3SetBinary(fmi3Instance instance,
     const fmi3Binary values[],
     size_t nValues)
 {
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3GetNumberOfVariableDependencies(fmi3Instance instance,
     fmi3ValueReference valueReference,
     size_t* nDependencies)
 {
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3GetVariableDependencies(fmi3Instance instance,
@@ -986,7 +997,7 @@ fmi3Status fmi3GetVariableDependencies(fmi3Instance instance,
     fmi3DependencyKind dependencyKinds[],
     size_t nDependencies)
 {
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3GetAdjointDerivative(fmi3Instance instance,
@@ -999,7 +1010,7 @@ fmi3Status fmi3GetAdjointDerivative(fmi3Instance instance,
     fmi3Float64 sensitivity[],
     size_t nSensitivity)
 {
-    NOT_IMPLEMENTED;
+    NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3GetIntervalDecimal(
@@ -1009,7 +1020,7 @@ fmi3Status fmi3GetIntervalDecimal(
     fmi3Float64 intervals[],
     fmi3IntervalQualifier qualifiers[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status fmi3GetIntervalFraction(
@@ -1020,28 +1031,28 @@ fmi3Status fmi3GetIntervalFraction(
     fmi3UInt64 resolutions[],
     fmi3IntervalQualifier qualifiers[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
 fmi3GetShiftDecimal(fmi3Instance instance, const fmi3ValueReference valueReferences[],
     size_t nValueReferences, fmi3Float64 shifts[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
 fmi3GetShiftFraction(fmi3Instance instance, const fmi3ValueReference valueReferences[],
     size_t nValueReferences, fmi3UInt64 shiftCounters[], fmi3UInt64 resolutions[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
 fmi3SetIntervalDecimal(fmi3Instance instance, const fmi3ValueReference valueReferences[],
     size_t nValueReferences, const fmi3Float64 intervals[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
@@ -1049,14 +1060,14 @@ fmi3SetIntervalFraction(fmi3Instance instance, const fmi3ValueReference valueRef
     size_t nValueReferences, const fmi3UInt64 intervalCounters[],
     const fmi3UInt64 resolutions[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
 fmi3SetShiftDecimal(fmi3Instance instance, const fmi3ValueReference valueReferences[],
     size_t nValueReferences, const fmi3Float64 shifts[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
@@ -1064,19 +1075,19 @@ fmi3SetShiftFraction(fmi3Instance instance, const fmi3ValueReference valueRefere
     size_t nValueReferences, const fmi3UInt64 shiftCounters[],
     const fmi3UInt64 resolutions[])
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 fmi3Status
 fmi3EvaluateDiscreteStates(fmi3Instance instance)
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
 
 fmi3Status fmi3ActivateModelPartition(fmi3Instance instance, fmi3ValueReference clockReference,
     fmi3Float64 activationTime)
 {
-  NOT_IMPLEMENTED;
+  NOT_IMPLEMENTED(instance);
 }
 
