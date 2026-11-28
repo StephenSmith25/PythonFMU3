@@ -46,7 +46,7 @@ def test_metadata_and_default_experiment_in_model_description():
             super().__init__(**kwargs)
             self.license = "MIT"
             self.version = "2.1"
-            self.copyright = "Stephen Smith"
+            self.copyright = "Example Ltd"
             self.default_experiment = DefaultExperiment(start_time=0.0, stop_time=10.0,
                                                         step_size=0.01, tolerance=1e-6)
             self.time = 0.0
@@ -57,7 +57,7 @@ def test_metadata_and_default_experiment_in_model_description():
 
     xml = Meta(instance_name="m").to_xml()
     assert {k: xml.get(k) for k in ("license", "version", "copyright")} == {
-        "license": "MIT", "version": "2.1", "copyright": "Stephen Smith"}
+        "license": "MIT", "version": "2.1", "copyright": "Example Ltd"}
     exp = xml.find("DefaultExperiment")
     assert exp.attrib == {"startTime": "0.0", "stopTime": "10.0", "stepSize": "0.01", "tolerance": "1e-06"}
 
