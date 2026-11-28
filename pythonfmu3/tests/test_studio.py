@@ -168,3 +168,67 @@ def test_strict_start_values():
     with pytest.raises(ValueError, match="Unknown variable 'nope'"):
         w.simulate_python({"path": str(path), "stopTime": 0.1, "stepSize": 0.05, "startValues": {"nope": 1},
                            "strictStartValues": True})
+
+
+def test_api_templates_and_simulate(app):
+    httpd, _ = app
+    status, body = call(httpd, "/api/templates")
+    items = json.loads(body)["result"]
+    assert status == 200 and {i["id"] for i in items} == set(TEMPLATE_INFO)
+    assert all(i["title"] and i["interface"] and i["categories"] for i in items)
+    status, body = call(httpd, "/api/simulate", {"path": "model.py", "stopTime": 0.5, "stepSize": 0.1})
+    result = json.loads(body)["result"]
+    assert status == 200 and result["time"][-1] == pytest.approx(0.5)
+    assert call(httpd, "/api/nothing")[0] == 404
+    assert call(httpd, "/api/templates/use", {"id": "no-such-template"})[0] == 400
+    assert call(httpd, "/api/file?path=model.py")[0] == 200
+    (httpd.studio_state.workspace / "notes.txt").write_text("x")
+    assert call(httpd, "/api/file?path=notes.txt")[0] == 400       # only .py in the editor
+    assert call(httpd, "/api/file", {"path": "notes.txt", "content": "x"})[0] == 400
+
+
+@pytest.mark.skipif(not FmuBuilder.has_binary(), reason="needs the compiled wrapper")
+def test_api_build_download_and_inspect(app):
+    httpd, ws = app
+    status, body = call(httpd, "/api/build", {"path": "model.py"})
+    built = json.loads(body)
+    assert status == 200 and built["ok"], built
+    fmu_rel = built["result"]["fmu"]
+    assert not Path(fmu_rel).is_absolute() and (ws / fmu_rel).exists()
+    assert httpd.studio_state.last_build["model.py"] == fmu_rel
+
+    # the build shows up in the file list and downloads byte for byte
+    status, body = call(httpd, "/api/files")
+    assert fmu_rel in [f["path"] for f in json.loads(body)["result"]]
+    status, data = call(httpd, f"/api/download?path={fmu_rel}")
+    assert status == 200 and data == (ws / fmu_rel).read_bytes()
+    assert call(httpd, "/api/download?path=model.py")[0] == 400     # only FMUs
+
+    # inspect by workspace path ...
+    status, body = call(httpd, "/api/inspect", {"path": fmu_rel})
+    info = json.loads(body)["result"]
+    assert status == 200 and info["fmiVersion"] == "3.0" and not info["problems"]
+
+    # ... and by upload, with an unsafe file name
+    port = httpd.server_address[1]
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/inspect?name=../../evil%20name.fmu", method="POST",
+        data=(ws / fmu_rel).read_bytes(), headers={"X-Studio-Token": httpd.studio_state.token,
+                                                   "Content-Type": "application/octet-stream"})
+    with urllib.request.urlopen(req, timeout=120) as res:
+        uploaded = json.loads(res.read())
+    assert uploaded["ok"] and uploaded["result"]["modelName"] == info["modelName"]
+    stored = list(httpd.studio_state.uploads.rglob("*.fmu"))
+    assert len(stored) == 1 and httpd.studio_state.uploads in stored[0].parents
+    assert stored[0].parent.parent == httpd.studio_state.uploads   # no path escape
+    assert "/" not in stored[0].name and " " not in stored[0].name
+
+
+def test_cli_parser_and_missing_folder(tmp_path):
+    import argparse
+    parser = argparse.ArgumentParser()
+    studio.create_command_parser(parser)
+    args = vars(parser.parse_args([str(tmp_path), "--port", "0", "--no-browser"]))
+    assert args["no_browser"] and args["port"] == 0 and args["execute"] is studio.main
+    with pytest.raises(SystemExit, match="is not a folder"):
+        studio.main(str(tmp_path / "missing"), no_browser=True)
