@@ -82,5 +82,9 @@ def test_wrapper_int64(int64_slave):
     _run("int64", int64_slave)
 
 
+def test_wrapper_enumeration(tmp_path):
+    _run("enumeration", _extract(HERE / "slaves/pythonslave_enum.py", tmp_path))
+
+
 def test_wrapper_model_exchange(me_slave):
     _run("model_exchange", me_slave)

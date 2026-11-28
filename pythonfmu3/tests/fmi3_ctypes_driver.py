@@ -203,6 +203,28 @@ elif scenario == "int64":
     lib.fmi3FreeInstance(c)
     print("OK int64")
 
+elif scenario == "enumeration":
+    # tests/slaves/pythonslave_enum.py: time 0, mode 1, power 2. FMI 3 reads and writes
+    # Enumeration variables through the Int64 functions.
+    for op in ("Get", "Set"):
+        getattr(lib, f"fmi3{op}Int64").argtypes = [C.c_void_p, C.POINTER(C.c_uint32), C.c_size_t, C.POINTER(C.c_int64), C.c_size_t]
+    c = instantiate()
+    lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0)
+    lib.fmi3ExitInitializationMode(c)
+    mode = (C.c_int64 * 1)()
+    assert lib.fmi3GetInt64(c, vrs(1), 1, mode, 1) == 0 and mode[0] == 1, mode[0]
+    out = (C.c_double * 1)()
+    for value, power in [(2, 1000.0), (3, -500.0), (1, 0.0)]:
+        assert lib.fmi3SetInt64(c, vrs(1), 1, (C.c_int64 * 1)(value), 1) == 0
+        step(c, 0.0, 0.1)
+        assert lib.fmi3GetFloat64(c, vrs(2), 1, out, 1) == 0 and out[0] == power, (value, out[0])
+    # a value outside the enumeration is an error status, not a crash
+    st = lib.fmi3SetInt64(c, vrs(1), 1, (C.c_int64 * 1)(7), 1)
+    assert st != 0, st
+    assert any("ValueError" in m for _, _, m in logs), logs
+    lib.fmi3FreeInstance(c)
+    print("OK enumeration")
+
 elif scenario == "model_exchange":
     # tests/slaves/pythonslaveMX.py (Dahlquist, dx/dt = -k x): time 0, x 1, derx 2, k 3
     me = lib.fmi3InstantiateModelExchange
