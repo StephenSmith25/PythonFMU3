@@ -59,3 +59,32 @@ def test_wrapper(scenario, python_slave):
 
 def test_wrapper_exception_in_step(exception_slave):
     _run("exception_in_step", exception_slave)
+
+
+@pytest.fixture(scope="module")
+def int64_slave(tmp_path_factory):
+    return _extract(HERE / "slaves/pythonslave_int64.py", tmp_path_factory.mktemp("int64"))
+
+
+@pytest.fixture(scope="module")
+def me_slave(tmp_path_factory):
+    return _extract(HERE / "slaves/pythonslaveMX.py", tmp_path_factory.mktemp("me"))
+
+
+@pytest.mark.parametrize(
+    "scenario", ["version_and_logging", "serialize_state", "not_implemented"],
+)
+def test_wrapper_more(scenario, python_slave):
+    _run(scenario, python_slave)
+
+
+def test_wrapper_int64(int64_slave):
+    _run("int64", int64_slave)
+
+
+def test_wrapper_enumeration(tmp_path):
+    _run("enumeration", _extract(HERE / "slaves/pythonslave_enum.py", tmp_path))
+
+
+def test_wrapper_model_exchange(me_slave):
+    _run("model_exchange", me_slave)

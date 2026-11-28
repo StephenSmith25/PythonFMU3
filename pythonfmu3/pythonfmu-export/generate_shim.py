@@ -30,7 +30,8 @@ def param_names(params: str):
     return [re.findall(r"\w+", p.replace("[]", ""))[-1] for p in params.split(",")]
 
 
-def main():
+def generate() -> str:
+    """Return the text of fmi3_forwarders.cpp for the FMI headers in src/fmi."""
     functions = [
         (" ".join(ret.split()), name, " ".join(params.split()))
         for ret, name, params in TYPEDEF_RE.findall(TYPES_HEADER.read_text())
@@ -79,9 +80,14 @@ def main():
         out.append("")
     out.append('} // extern "C"')
     out.append("")
+    return "\n".join(out)
+
+
+def main():
+    text = generate()
     OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text("\n".join(out))
-    print(f"wrote {OUTPUT.relative_to(HERE)} ({len(functions)} functions)")
+    OUTPUT.write_text(text)
+    print(f"wrote {OUTPUT.relative_to(HERE)} ({text.count('FMI3_Export')} functions)")
 
 
 if __name__ == "__main__":

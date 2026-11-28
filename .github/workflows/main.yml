@@ -143,6 +143,8 @@ jobs:
           name: python-wheel
 
       - name: Run the Tests
+        env:
+          PYTHONFMU3_REQUIRE_FMPY: '1'
         run: |
           pip install -r requirements.txt
           cd python-wheel
@@ -151,3 +153,49 @@ jobs:
           pytest --pyargs pythonfmu3
           cd ..
         shell: bash -l {0}
+
+  coverage:
+    # Line coverage of the Python package (including CLI/MCP/FMU subprocesses) and of the
+    # C++ wrapper (gcov), with floors just below the levels measured on 28 Nov 2026
+    # (Python 85.6 %, C++ 77.8 %, measured without fmpy). Raise the floors as tests are added.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build the wrapper with gcov instrumentation
+        run: |
+          cmake -S pythonfmu3/pythonfmu-export -B build-cov -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="--coverage -O0" -DCMAKE_SHARED_LINKER_FLAGS="--coverage"
+          cmake --build build-cov -j 4
+
+      - name: Install
+        run: |
+          pip install -r requirements.txt
+          pip install -e ".[mcp,notebook]" fmpy pytest "pytest-cov>=6" "coverage>=7.10" gcovr
+
+      - name: Run the tests with coverage
+        env:
+          PYTHONFMU3_REQUIRE_FMPY: '1'
+        run: |
+          pytest pythonfmu3 --cov=pythonfmu3 --cov-report=term --cov-report=xml:coverage-python.xml \
+            --cov-fail-under=82
+
+      - name: C++ coverage
+        run: |
+          gcovr --root . build-cov --filter 'pythonfmu3/pythonfmu-export/src/(cppfmu|pythonfmu|shim)/' \
+            --txt --xml coverage-cpp.xml --fail-under-line 75
+
+      - name: Archive coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            coverage-python.xml
+            coverage-cpp.xml

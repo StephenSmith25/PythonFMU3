@@ -70,6 +70,16 @@ pythonfmu3 = [
 [tool.setuptools.exclude-package-data]
 pythonfmu3 = ["pythonfmu-export/build/**", "**/__pycache__/*"]
 
+[tool.coverage.run]
+source = ["pythonfmu3"]
+# CLI, MCP server, Studio worker and FMUs run in subprocesses; measure them too
+patch = ["subprocess"]
+omit = ["*/tests/*", "*/studio/templates/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
 [tool.pytest.ini_options]
 markers = [
     "integration: marks integration tests",

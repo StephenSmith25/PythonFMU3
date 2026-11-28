@@ -45,6 +45,7 @@ class Item(object):
             "description": description
         }
 
+    @property
     def name(self) -> str:
         return self.__attrs["name"]
 
@@ -81,7 +82,7 @@ class EnumerationType(VariableType):
         super().__init__(self.tag, name, **kwargs)
         self._items = {}
         
-        for val in values:
+        for val in values or []:
             self.add_value(name = val.name, value = val.value)
 
     def add_value(self, name: str, value: int, description: str = "", **kwargs):
@@ -89,6 +90,11 @@ class EnumerationType(VariableType):
     
     def get_value(self, name):
         return self._items[name]
+
+    @property
+    def items(self):
+        """list of Item: the enumeration's items, in the order they were added"""
+        return list(self._items.values())
 
     def to_xml(self) -> Element:
         """Convert the variable to XML node.
