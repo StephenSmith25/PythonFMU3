@@ -4,6 +4,17 @@ Short records of why PythonFMU3 works the way it does. Newest first. Each entry:
 decision, why, and what it rules out. Add one when a PR settles a question someone might
 otherwise reopen; mark an entry *Open* while it's undecided.
 
+## 2026-11-28: Float64 arrays cross the boundary as bytes
+
+`fmi3SetFloat64`/`fmi3GetFloat64` pass Float64 arrays as one `bytes` object of native
+float64 values (`_set_float64_values` / `_get_float64_values` in `Fmi3SlaveBase`), not as a
+list of Python floats. `bytes` rather than the buffer protocol because the wrapper is
+built against the stable ABI of Python 3.2 (`Py_LIMITED_API`), and the buffer API only
+joined it in 3.11. The fast path applies only when a request holds more values than
+variables, and only to arrays with the default accessor; everything else, including a
+subclass that overrides `get_float64`/`set_float64`, takes the list path as before.
+Measured with `benchmarks/fmi_array_io.py`.
+
 ## 2026-11-28: Unsupported FMI functions return `fmi3Error` (PR #54)
 
 FMI 3 functions PythonFMU3 doesn't implement (Float32, Int8/16, UInt8/16/32, Clock,

@@ -98,5 +98,11 @@ def test_wrapper_error_paths_and_logging(scenario, faulty_slave):
     _run(scenario, faulty_slave)
 
 
+def test_wrapper_float64_arrays(tmp_path):
+    """Float64 arrays cross the boundary as one block of bytes: values arrive bit for bit
+    (NaN, inf, -0.0, denormals), in request order, next to scalars and custom accessors."""
+    _run("float64_arrays", _extract(HERE / "slaves/pythonslave_float64_arrays.py", tmp_path))
+
+
 def test_wrapper_model_exchange(me_slave):
     _run("model_exchange", me_slave)

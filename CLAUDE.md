@@ -22,6 +22,9 @@ pytest pythonfmu3
 PYTHONFMU3_REQUIRE_FMPY=1 pytest pythonfmu3   # what CI runs: fails if fmpy is missing
 ```
 
+Wrapper performance: `python benchmarks/fmi_array_io.py` (set/get cost per array size); run
+it before and after changing the wrapper or `Fmi3SlaveBase` get/set methods.
+
 Coverage is measured by the `coverage` job in `.github/workflows/main.yml`; `/coverage`
 runs the same thing locally.
 

@@ -472,5 +472,49 @@ elif scenario in ("faulty", "faulty_returns", "logging"):
         os.environ.pop("PYTHONFMU3_FAULT", None)
         print("OK logging")
 
+elif scenario == "float64_arrays":
+    # tests/slaves/pythonslave_float64_arrays.py: time 0, a 1 (4), s 2, c 3 (3, custom
+    # accessors), c_was_list 4, m 5 (2x3). Arrays take the wrapper's bytes fast path.
+    import math
+    import struct
+    c = instantiate()
+    assert lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0) == 0
+
+    def bits(xs):
+        return [struct.pack("<d", x) for x in xs]
+
+    special = [float("nan"), float("inf"), -0.0, 5e-324]          # must survive bit for bit
+    a_vals, s_val, c_vals = special, -1.25, [1.5, 2.5, 3.5]
+    m_vals = [11.0, 12.0, 13.0, 21.0, 22.0, 23.0]
+    values = a_vals + [s_val] + c_vals + m_vals
+    buf = (C.c_double * len(values))(*values)
+    assert lib.fmi3SetFloat64(c, vrs(1, 2, 3, 5), 4, buf, len(values)) == 0, logs
+    # read back in a different order, mixing scalar, fast-path and custom arrays
+    out = (C.c_double * 14)()
+    assert lib.fmi3GetFloat64(c, vrs(5, 3, 2, 1), 4, out, 14) == 0, logs
+    assert bits(out[0:6]) == bits(m_vals), list(out[0:6])
+    assert list(out[6:9]) == c_vals and out[9] == s_val, list(out)
+    assert bits(out[10:14]) == bits(a_vals), list(out[10:14])
+    assert math.isnan(out[10]) and math.copysign(1.0, out[12]) == -1.0
+    # the custom setter still receives a plain list
+    flag = (C.c_bool * 1)()
+    assert lib.fmi3GetBoolean(c, vrs(4), 1, flag, 1) == 0 and flag[0], "custom setter got a non-list"
+    # a single array, and a scalar alone (which keeps the list path)
+    one = (C.c_double * 4)()
+    assert lib.fmi3GetFloat64(c, vrs(1), 1, one, 4) == 0 and bits(one) == bits(a_vals)
+    sc = (C.c_double * 1)()
+    assert lib.fmi3GetFloat64(c, vrs(2), 1, sc, 1) == 0 and sc[0] == s_val
+    # asking for more values than the variables hold is an error, not an overread
+    big = (C.c_double * 10)()
+    logs.clear()
+    st = lib.fmi3GetFloat64(c, vrs(1), 1, big, 10)
+    assert st != 0 and any("were requested" in m for _, _, m in logs), (st, logs)
+    # a non-Float64 variable in the request keeps the usual TypeError
+    logs.clear()
+    st = lib.fmi3GetFloat64(c, vrs(1, 4), 2, big, 5)
+    assert st != 0 and any("not of type Float64" in m for _, _, m in logs), (st, logs)
+    lib.fmi3FreeInstance(c)
+    print("OK float64_arrays")
+
 else:
     raise SystemExit(f"unknown scenario {scenario}")
