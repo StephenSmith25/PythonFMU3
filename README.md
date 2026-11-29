@@ -172,39 +172,29 @@ optional arguments:
 #### Write the script
 
 ```python
-
-from pythonfmu3 import Fmi3Causality, Fmi3Slave, Boolean, Int32, Float64, String
+from pythonfmu3 import Fmi3Slave, Input, Local, Output, Parameter
 
 
 class PythonSlave(Fmi3Slave):
+    author = "John Doe"
+    description = "A simple description"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-
-        self.author = "John Doe"
-        self.description = "A simple description"
-
-        # Create attributes before registering them: register_variable only adds a setter
-        # (needed for inputs and parameters) for attributes that already exist.
-        self.time = 0.0
-        self.intOut = 1
-        self.realOut = 3.0
-        self.booleanVariable = True
-        self.stringVariable = "Hello World!"
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent))
-        self.register_variable(Int32("intOut", causality=Fmi3Causality.output))
-        self.register_variable(Float64("realOut", causality=Fmi3Causality.output))
-        self.register_variable(Boolean("booleanVariable", causality=Fmi3Causality.local))
-        self.register_variable(String("stringVariable", causality=Fmi3Causality.local))
-        
-        # Note:
-        # it is also possible to explicitly define getters and setters as lambdas in case the variable is not backed by a Python field.
-        # self.register_variable(Float64("myReal", causality=Fmi3Causality.output, getter=lambda: self.realOut, setter=lambda v: set_real_out(v))
+    realIn: float = Input(1.0)
+    gain: float = Parameter(3.0)
+    realOut: float = Output(3.0)
+    intOut: int = Output(1)
+    booleanVariable: bool = Local(True)
+    stringVariable: str = Local("Hello World!")
 
     def do_step(self, current_time, step_size):
+        self.realOut = self.gain * self.realIn
         return True
-
 ```
+
+Each class-level line declares one FMU variable, and `time` is added for you; see
+[Declaring variables](https://pythonfmu3.readthedocs.io/en/latest/variables/). The explicit
+style, calling `register_variable` in `__init__`, still works and can be mixed in, and
+`pythonfmu3 migrate pythonslave.py` converts an existing model to declarations.
 
 #### Create the FMU
 
@@ -224,45 +214,27 @@ To create a model exchange FMU you must inherit from `Fmi3SlaveBase` and one of 
 #### Write the script
 
 ```python
-
-from pythonfmu3 import Fmi3Causality, Fmi3Initial, Fmi3SlaveBase, Fmi3Variability, Float64, ModelExchange
 from typing import List
+
+from pythonfmu3 import Fmi3SlaveBase, ModelExchange, Parameter, State
 
 
 class PythonSlaveMX(Fmi3SlaveBase, ModelExchange):
+    author = "John Doe"
+    description = "Van der Pol oscillator"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-
-        self.author = "John Doe"
-        self.description = "A simple description"
-
-        self.time = 0.0
-        self.mu = 1.0
-        self.x0 = 2
-        self.x1 = 0
-        self.derx0 = 0.0
-        self.derx1 = 0.0
-
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent, variability=Fmi3Variability.continuous))
-        self.register_variable(Float64("x0", causality=Fmi3Causality.output, start=2, variability=Fmi3Variability.continuous, initial=Fmi3Initial.exact))
-        self.register_variable(Float64("x1", causality=Fmi3Causality.output, start=0, variability=Fmi3Variability.continuous, initial=Fmi3Initial.exact))
-        self.register_variable(Float64("derx0", causality=Fmi3Causality.local, variability=Fmi3Variability.continuous, derivative=1))
-        self.register_variable(Float64("derx1", causality=Fmi3Causality.local, variability=Fmi3Variability.continuous, derivative=2))
-        self.register_variable(Float64("mu", causality=Fmi3Causality.parameter, variability=Fmi3Variability.fixed))
-
+    x0: float = State(2.0)
+    x1: float = State(0.0)
+    mu: float = Parameter(1.0)
 
     def get_continuous_state_derivatives(self) -> List[float]:
-        self.derx0 = self.x1
-        self.derx1 = self.mu * ((1 - self.x0**2) * self.x1) - self.x0
-        return [self.derx0, self.derx1]
-        
-
+        self.der_x0 = self.x1
+        self.der_x1 = self.mu * ((1 - self.x0**2) * self.x1) - self.x0
+        return [self.der_x0, self.der_x1]
 ```
 
-Note: Model Exchange classes must define a `self.time` member. Derivative variables give the
-value reference of their state with `derivative=`; value references are assigned in
-registration order starting at 0 (here `time` = 0, `x0` = 1, `x1` = 2).
+`State` declares a continuous state with its derivative, here `der(x0)` and `der(x1)`, which
+your methods set as `self.der_x0` and `self.der_x1`. `time` is registered for you.
 
 #### Create the FMU
 

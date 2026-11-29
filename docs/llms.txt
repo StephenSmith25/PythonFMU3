@@ -6,30 +6,19 @@
 > Enumeration variables, NumPy arrays and structural parameters. Install with
 > `pip install pythonfmu3`; build an FMU with `pythonfmu3 build -f model.py`.
 
-A minimal Co-Simulation model:
+A minimal Co-Simulation model, with its variables declared at class level:
 
 ```python
-from pythonfmu3 import Fmi3Causality, Fmi3Slave, Fmi3Variability, Float64
+from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
 
 
 class Gain(Fmi3Slave):
+    author = "Jane Doe"
+    description = "Multiplies the input by a gain"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.author = "Jane Doe"
-        self.description = "Multiplies the input by a gain"
-
-        self.time = 0.0
-        self.u = 0.0
-        self.k = 2.0
-        self.y = 0.0
-
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent,
-                                       variability=Fmi3Variability.continuous))
-        self.register_variable(Float64("u", causality=Fmi3Causality.input, start=0.0))
-        self.register_variable(Float64("k", causality=Fmi3Causality.parameter,
-                                       variability=Fmi3Variability.tunable, start=2.0))
-        self.register_variable(Float64("y", causality=Fmi3Causality.output))
+    u: float = Input(0.0)
+    k: float = Parameter(2.0, tunable=True)
+    y: float = Output(0.0)
 
     def do_step(self, current_time, step_size):
         self.y = self.k * self.u
@@ -41,20 +30,23 @@ Rules that are easy to get wrong:
 
 - Subclass `Fmi3Slave` for Co-Simulation, or `Fmi3SlaveBase` plus `ModelExchange` for Model
   Exchange (add `CoSimulation` as well to support both). One model class per file.
-- Always register a Float64 `time` variable (causality `independent`, variability
-  `continuous`) and keep `self.time` up to date.
-- Create each attribute (`self.u = 0.0`) before `register_variable`, otherwise no setter is
-  created and importers can't set inputs or parameters.
+- Declare variables with `Input`, `Output`, `Parameter`, `Local`, `Constant` and (Model
+  Exchange) `State`: `name: float = Output(default, unit="m")`. The annotation or default
+  picks the type (`float` Float64, `int` Int32, `bool` Boolean, `str` String; `type=Int64`
+  for 64-bit); a numpy array default makes an array variable. `time` is registered
+  automatically; don't register it again.
+- `State(2.0)` on `x` also creates the derivative `der(x)`, set as `self.der_x` in
+  `get_continuous_state_derivatives()`.
+- Units are strings (`unit="W/(m2.K)"`) and get their definitions automatically.
+- Metadata: class attributes `author`, `description`, `license`, `version`, `copyright`.
+- Variables whose number or names are only known at run time, enumerations and arrays sized by
+  a structural parameter use `self.register_variable(...)` in `__init__` after
+  `super().__init__(**kwargs)`; it mixes with declarations. In that explicit style, create
+  each attribute before registering it, and register `time` yourself if nothing is declared.
+- `pythonfmu3 migrate model.py` converts an explicit-style model to declarations and checks
+  that the interface is unchanged.
 - Only Float64 variables can be `continuous`. Int32, Boolean and the other types use
   `discrete`, or `fixed`/`tunable` for parameters.
-- Set `author`, `description`, `license`, `version` and `copyright` in `__init__`
-  (`self.author = ...`); class-level values are ignored.
-- Variable names map to attributes; leading underscores are stripped, so don't start names
-  with `_`.
-- Units: `register_units([Unit(name="m/s", m=1, s=-1)])`, then `unit="m/s"`.
-- Model Exchange: register each state and its derivative (`derivative=<value reference of
-  the state>`, counting from 0 in registration order) and implement
-  `get_continuous_state_derivatives()`.
 - The machine that runs the FMU needs Python with a shared library and the packages the
   model imports. Pack a `requirements.txt` into the FMU
   (`pythonfmu3 build -f model.py requirements.txt`) and install it on the target with
@@ -63,6 +55,7 @@ Rules that are easy to get wrong:
 ## Docs
 
 - [Installation](https://pythonfmu3.readthedocs.io/en/latest/install/): installing, the native library, running FMUs outside Python
+- [Declaring variables](https://pythonfmu3.readthedocs.io/en/latest/variables/): `Input`, `Output`, `Parameter`, `State` and friends; mixing with `register_variable`; `pythonfmu3 migrate`
 - [Co-Simulation](https://pythonfmu3.readthedocs.io/en/latest/usage/): writing and building a Co-Simulation FMU
 - [Model Exchange](https://pythonfmu3.readthedocs.io/en/latest/usageMX/): states, derivatives and events
 - [Dependencies](https://pythonfmu3.readthedocs.io/en/latest/dependencies/): FMUs that use third-party packages

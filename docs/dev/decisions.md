@@ -4,6 +4,34 @@ Short records of why PythonFMU3 works the way it does. Newest first. Each entry:
 decision, why, and what it rules out. Add one when a PR settles a question someone might
 otherwise reopen; mark an entry *Open* while it's undecided.
 
+## 2026-11-29: Variables can be declared at class level
+
+`h: float = Output(1.0, unit="m")` in the class body declares a variable. The helpers return a
+declaration object typed `Any`, so the annotation stays the plain Python type and editors see
+`self.h` as a `float`; we chose this over `h: Output[float] = 1.0`, which makes type checkers
+see the wrong type, needs `Annotated` for units, and depends on evaluating annotations at run
+time (fragile with `from __future__ import annotations` and Python 3.14's lazy annotations).
+Annotations are read only when they can be, and only to pick between scalar types.
+
+Declarations are collected with `__set_name__` and `__init_subclass__`, not a metaclass, so
+they combine with `ModelExchange`'s metaclass and any a user adds. `Fmi3SlaveBase.__init__`
+registers them through `register_variable`, so both styles produce the same model
+description and use the same getters, setters and array fast path. Declarations define no
+`__get__`: values are plain instance attributes.
+
+For declared models only: `time` is registered automatically (value reference 0), and
+class attributes `author`, `description`, `license`, `version` and `copyright` are used.
+Explicit-style models are unchanged: they still register `time` themselves, and class-level
+metadata stays ignored there, so no existing model description changes. `register_variable`
+is not deprecated; it remains the way to register variables known only at run time,
+enumerations, arrays sized by structural parameters, and custom getters and setters.
+Registering a name that is already declared is an error.
+
+`pythonfmu3 migrate` converts explicit models. It takes types, causality and the rest from the
+instantiated model rather than from the source, keeps names (a derivative keeps its old name
+through `der_name`/`der_attr`), and refuses to write unless the new model description matches
+the old one variable by variable, with FMI defaults applied to omitted attributes.
+
 ## 2026-11-28: Float64 arrays cross the boundary as bytes
 
 `fmi3SetFloat64`/`fmi3GetFloat64` pass Float64 arrays as one `bytes` object of native

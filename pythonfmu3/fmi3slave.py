@@ -18,6 +18,7 @@ from .enums import Fmi3Type, Fmi3Status, Fmi3Causality, Fmi3Initial, Fmi3Variabi
 from .variables import Boolean, Enumeration, Int32, Int64, UInt64, Float64, ModelVariable, String
 from .variable_types import VariableType
 from .unit import Unit
+from . import declarations as _decl
 
 
 _NUMPY = []
@@ -32,6 +33,14 @@ def _numpy():
             numpy = None
         _NUMPY.append(numpy)
     return _NUMPY[0]
+
+def _reserved_names() -> set:
+    """Attribute names a declared variable can't use: Fmi3SlaveBase's own attributes and methods."""
+    instance = {"vars", "event_indicators", "instance_name", "resources", "visible", "log_queue", "guid",
+                "author", "license", "version", "copyright", "modelName", "description",
+                "default_experiment", "type_definitions", "units", "time"}
+    return instance | set(dir(Fmi3SlaveBase)) | set(dir(ModelExchange)) | set(dir(CoSimulation))
+
 
 ModelOptions = namedtuple("ModelOptions", ["name", "value", "cli"])
 
@@ -89,6 +98,95 @@ class Fmi3SlaveBase(object):
 
         self.type_definitions: Dict[str, VariableType] = {}
         self.units: Dict[str, Unit] = {}
+
+        self._declared_names: set = set()
+        if type(self)._fmi_declarations:
+            self._register_declarations()
+
+    # Variables declared at class level (see declarations.py), inherited ones first
+    _fmi_declarations: ClassVar[List[Any]] = []
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        merged: Dict[str, Any] = {}
+        for klass in reversed(cls.__mro__[1:]):
+            for decl in vars(klass).get("_fmi_declarations", []):
+                merged[decl.attr] = decl
+        own = _decl.collect(cls)
+        for decl in own:
+            merged[decl.attr] = decl
+        if not own:
+            if merged:
+                cls._fmi_declarations = list(merged.values())
+            return
+        reserved = _reserved_names()
+        names: Dict[str, str] = {"time": "time (registered automatically)"}
+        attrs = set(merged)
+        for decl in merged.values():
+            if decl.attr in reserved:
+                raise TypeError(f"{cls.__name__}.{decl.attr}: the name is used by Fmi3SlaveBase; pick another "
+                                f"attribute name (name=... can still set the FMI name)")
+            fmi_names = [decl.name] + ([decl.derivative_name] if decl.kind == "state" else [])
+            for n in fmi_names:
+                if n in names:
+                    raise TypeError(f"{cls.__name__}: two variables are named {n!r} ({names[n]} and {decl.attr})")
+                names[n] = decl.attr
+            if decl.kind == "state" and (decl.derivative_attr in attrs or decl.derivative_attr in reserved):
+                raise TypeError(f"{cls.__name__}.{decl.attr}: State creates self.{decl.derivative_attr}, "
+                                f"which is already used")
+        cls._fmi_declarations = list(merged.values())
+
+    def _register_declarations(self):
+        """Register the class-level declarations: time first, then each in declaration order."""
+        cls = type(self)
+        for key in ("author", "license", "version", "copyright", "description"):
+            value = getattr(cls, key, None)
+            if isinstance(value, str):
+                setattr(self, key, value)
+
+        self._registering_declared = True
+        try:
+            self.time = 0.0
+            self.register_variable(Float64("time", causality=Fmi3Causality.independent,
+                                           variability=Fmi3Variability.continuous))
+            self._declared_names.add("time")
+            for decl in cls._fmi_declarations:
+                self._register_declaration(decl)
+        finally:
+            self._registering_declared = False
+
+    def _register_declaration(self, decl):
+        attr = decl.attr
+        setattr(self, attr, decl.fresh_default())
+        var = decl.variable()
+        if decl.shape:
+            np = _numpy()
+            var.getter = lambda a=attr: getattr(self, a).flatten().tolist()
+            var._array_source = (self, attr)
+            if var.variability != Fmi3Variability.constant:
+                var.setter = lambda v, a=attr: setattr(self, a, np.reshape(v, getattr(self, a).shape))
+                var._array_target = True
+        else:
+            var.getter = lambda a=attr: getattr(self, a)
+            if var.variability != Fmi3Variability.constant:
+                var.setter = lambda v, a=attr: setattr(self, a, v)
+        self._register_unit(decl.unit)
+        self.register_variable(var, has_event_indicator=decl.event_indicator)
+        self._declared_names.add(decl.name)
+        if decl.kind == "state":
+            der = decl.derivative_attr
+            setattr(self, der, 0.0)
+            self._register_unit(decl.derivative_unit)
+            dvar = Float64(decl.derivative_name, causality=Fmi3Causality.local,
+                           variability=Fmi3Variability.continuous, derivative=var.value_reference,
+                           unit=decl.derivative_unit,
+                           getter=lambda a=der: getattr(self, a), setter=lambda v, a=der: setattr(self, a, v))
+            self.register_variable(dvar)
+            self._declared_names.add(decl.derivative_name)
+
+    def _register_unit(self, text):
+        if text and text not in self.units:
+            self.units[text] = _decl.make_unit(text)
 
     def to_xml(self, model_options: Optional[Dict[str, Any]] = None) -> Element:
         """Build the XML representation of the model.
@@ -250,6 +348,10 @@ class Fmi3SlaveBase(object):
             var (ModelVariable): The variable to be registered
             nested (bool): Optional, does the "." in the variable name reflect an object hierarchy to access it? Default True
         """
+        if var.name in getattr(self, "_declared_names", ()) and not getattr(self, "_registering_declared", False):
+            raise ValueError(f"{var.name!r} is already declared at class level"
+                             + (" (time is registered automatically for models that declare variables)"
+                                if var.name == "time" else "") + "; register it only once")
         variable_reference = len(self.vars)
         self.vars[variable_reference] = var
         # Set the unique value reference

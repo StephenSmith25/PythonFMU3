@@ -3,6 +3,7 @@ site_url: https://pythonfmu3.readthedocs.io/en/latest/
 nav:
     - Home: index.md
     - Installation: install.md
+    - Declaring variables: variables.md
     - Co-simulation: usage.md
     - Model Exchange: usageMX.md
     - Dependencies: dependencies.md

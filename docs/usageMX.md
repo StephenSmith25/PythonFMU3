@@ -29,7 +29,26 @@ value reference: the importer reads and writes them through `fmi3GetContinuousSt
 ## Key Implementation Details
 
 ### Variable Registration
-Model Exchange FMUs require specific variable declarations:
+Model Exchange FMUs need `time`, each continuous state with an exact start value, and each
+state's derivative linked to its state. Declared at class level, `State` does all of it:
+
+```python
+from typing import List
+
+from pythonfmu3 import Fmi3SlaveBase, ModelExchange, Parameter, State
+
+
+class Decay(Fmi3SlaveBase, ModelExchange):
+    x0: float = State(2.0, unit="m")   # the state x0 and its derivative der(x0), in m/s
+    k: float = Parameter(0.5, unit="1/s")
+
+    def get_continuous_state_derivatives(self) -> List[float]:
+        self.der_x0 = -self.k * self.x0
+        return [self.der_x0]
+```
+
+`time` is registered automatically; see [Declaring variables](variables.md). With
+`register_variable` in `__init__`, the same declarations are:
 
 <!-- skip-test -->
 ```python
