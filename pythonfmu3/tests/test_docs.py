@@ -83,6 +83,19 @@ def test_index():
 
 
 @pytest.mark.doc
+def test_declaring_variables():
+    namespace = run_blocks(_doc("docs", "variables.md"))
+    for name in ("Heater", "Counter", "Segments", "Oscillator", "Layers"):
+        assert name in namespace, name
+    heater = namespace["Heater"](instance_name="doc")
+    heater.power = 1000.0
+    heater.do_step(0.0, 1.0)
+    assert heater.T == pytest.approx(294.15)
+    layers = namespace["Layers"](instance_name="doc")
+    assert [v.name for v in layers.vars.values()] == ["time", "n_layers", "Q_total", "Q1", "Q2", "Q3"]
+
+
+@pytest.mark.doc
 def test_cosimulation_examples():
     """Test that all Python examples in usage.md actually work"""
     namespace = run_blocks(_doc("docs", "usage.md"))

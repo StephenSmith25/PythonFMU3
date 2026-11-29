@@ -61,6 +61,16 @@ def cli_main():
     from .mcp_server import create_command_parser as create_mcp_parser
     create_mcp_parser(mcp_parser)
 
+    migrate_parser = subparsers.add_parser(
+        "migrate",
+        description="Rewrite a model's register_variable calls as class-level declarations "
+                    "(Input, Output, Parameter, ...). The new model's interface is checked against the old "
+                    "one before anything is written; variables that can't move safely stay as they are.",
+        help="Move a model's variables to class-level declarations."
+    )
+    from .migrate import create_command_parser as create_migrate_parser
+    create_migrate_parser(migrate_parser)
+
     options = vars(parser.parse_args())
     execute = options.pop("execute")
     execute(**options)

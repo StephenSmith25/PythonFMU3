@@ -516,5 +516,69 @@ elif scenario == "float64_arrays":
     lib.fmi3FreeInstance(c)
     print("OK float64_arrays")
 
+elif scenario in ("bouncing_ball_cs", "bouncing_ball_me"):
+    # examples/bouncingBall*.py, old or declared style: prints the trajectory of ball.h, ball.v
+    import xml.etree.ElementTree as ET
+    md = ET.parse(fmu_dir / "modelDescription.xml").getroot()
+    vr = {v.get("name"): int(v.get("valueReference")) for v in md.find("ModelVariables")}
+    hv = vrs(vr["ball.h"], vr["ball.v"])
+    out = (C.c_double * 2)()
+    rows = []
+    if scenario == "bouncing_ball_cs":
+        c = instantiate()
+        assert c, logs
+        assert lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0) == 0
+        assert lib.fmi3ExitInitializationMode(c) == 0
+        t, dt = 0.0, 0.01
+        for _ in range(300):
+            assert step(c, t, dt)[0] == 0, logs
+            t += dt
+            assert lib.fmi3GetFloat64(c, hv, 2, out, 2) == 0
+            rows.append((t, out[0], out[1]))
+    else:
+        me = lib.fmi3InstantiateModelExchange
+        me.restype = C.c_void_p
+        me.argtypes = [C.c_char_p, C.c_char_p, C.c_char_p, C.c_bool, C.c_bool, C.c_void_p, LOGCB]
+        c = me(b"me", b"", str(fmu_dir / "resources").encode(), False, True, None, logger)
+        assert c, logs
+        for name in ("GetContinuousStates", "GetContinuousStateDerivatives", "GetEventIndicators",
+                     "SetContinuousStates"):
+            getattr(lib, f"fmi3{name}").argtypes = [C.c_void_p, C.POINTER(C.c_double), C.c_size_t]
+        lib.fmi3SetTime.argtypes = [C.c_void_p, C.c_double]
+        lib.fmi3UpdateDiscreteStates.argtypes = [C.c_void_p] + [C.POINTER(C.c_bool)] * 5 + [C.POINTER(C.c_double)]
+        lib.fmi3EnterContinuousTimeMode.argtypes = [C.c_void_p]
+        lib.fmi3EnterEventMode.argtypes = [C.c_void_p]
+        flags = [C.c_bool() for _ in range(5)]
+        t_next = C.c_double()
+        assert lib.fmi3EnterInitializationMode(c, False, 0, 0, False, 0) == 0
+        assert lib.fmi3ExitInitializationMode(c) == 0
+        assert lib.fmi3UpdateDiscreteStates(c, *[C.byref(f) for f in flags], C.byref(t_next)) == 0
+        assert lib.fmi3EnterContinuousTimeMode(c) == 0
+        x, dx, z = (C.c_double * 2)(), (C.c_double * 2)(), (C.c_double * 1)()
+        assert lib.fmi3GetEventIndicators(c, z, 1) == 0
+        z_prev, t, dt, events = z[0], 0.0, 0.001, 0
+        for _ in range(3000):
+            assert lib.fmi3GetContinuousStates(c, x, 2) == 0
+            assert lib.fmi3GetContinuousStateDerivatives(c, dx, 2) == 0
+            t += dt
+            assert lib.fmi3SetTime(c, t) == 0
+            assert lib.fmi3SetContinuousStates(c, (C.c_double * 2)(x[0] + dt * dx[0], x[1] + dt * dx[1]), 2) == 0
+            assert lib.fmi3GetEventIndicators(c, z, 1) == 0
+            if (z_prev > 0) != (z[0] > 0):
+                events += 1
+                assert lib.fmi3EnterEventMode(c) == 0
+                assert lib.fmi3UpdateDiscreteStates(c, *[C.byref(f) for f in flags], C.byref(t_next)) == 0
+                assert lib.fmi3EnterContinuousTimeMode(c) == 0
+                assert lib.fmi3GetEventIndicators(c, z, 1) == 0
+            z_prev = z[0]
+            assert lib.fmi3GetFloat64(c, hv, 2, out, 2) == 0
+            rows.append((t, out[0], out[1]))
+        assert events >= 3, events
+    assert lib.fmi3Terminate(c) == 0
+    lib.fmi3FreeInstance(c)
+    for row in rows:
+        print("ROW %.17g %.17g %.17g" % row)
+    print(f"OK {scenario}")
+
 else:
     raise SystemExit(f"unknown scenario {scenario}")

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+- **Declare variables at class level.** `Input`, `Output`, `Parameter`, `Local`, `Constant`
+  and `State` replace the `register_variable` boilerplate:
+  `T: float = Output(293.15, unit="K")`. The annotation or default picks the type, numpy
+  defaults make arrays (copied per instance), unit strings get their definitions, `time` is
+  registered automatically, `State` creates its derivative `der(x)` as `self.der_x`, and the
+  class attributes `author`, `description` and the rest fill in the metadata. Values are plain
+  attributes at run time. `register_variable` still works, unchanged, and mixes with
+  declarations. See [Declaring variables](variables.md).
+- **`pythonfmu3 migrate model.py`** rewrites an existing model's `register_variable` calls as
+  declarations, keeps what can't move safely, and checks that the new model's description
+  matches the old one before writing anything.
+
 ### Changed
 - **Faster Float64 arrays across the FMI boundary.** `fmi3SetFloat64` and `fmi3GetFloat64`
   now pass Float64 array variables as one block of memory instead of one Python float per

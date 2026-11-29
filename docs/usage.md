@@ -11,23 +11,41 @@ solver integrates them; see [Model Exchange](usageMX.md).
 
 ## Writing a model
 
-Subclass `Fmi3Slave` and, in `__init__`, create your attributes and register the ones the
-importer should see as variables. Then implement `do_step`:
+Subclass `Fmi3Slave`, declare the variables the importer should see in the class body, and
+implement `do_step`:
+
+```python
+from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
+
+
+class Gain(Fmi3Slave):
+    description = "Multiplies the input by a gain"
+
+    u: float = Input(0.0)
+    k: float = Parameter(2.0, tunable=True)
+    y: float = Output(0.0)
+
+    def do_step(self, current_time, step_size):
+        self.y = self.k * self.u
+        return True
+```
 
 - `do_step(current_time, step_size)` advances the model from `current_time` to
   `current_time + step_size`. Return `True` for success, `False` to discard the step (the
   importer may retry with a smaller step), or an `Fmi3StepResult` (see
   [Step results](#step-results)).
-- Update `self.time` at the end of the step.
+- [Declaring variables](variables.md) covers the helpers (`Input`, `Output`, `Parameter`,
+  `Local`, `Constant`, `State`), types, arrays and units. `time` is registered for you.
+- Set `author`, `description`, `license`, `version` and `copyright` as class attributes; they go
+  into the model description. Keep one model class per script.
 
-Create each attribute **before** registering it: `register_variable` only creates a
-setter for attributes that already exist, and without a setter the importer can't set
-inputs or parameters. If a value lives somewhere else, pass `getter=` and `setter=`
-functions instead.
-
-Set `self.author`, `self.description`, `self.license`, `self.version` and
-`self.copyright` in `__init__`; they go into the model description. Keep one model class
-per script.
+The explicit style also works, and mixes with declarations: create attributes in `__init__`
+and register them with `register_variable`. Create each attribute **before** registering it:
+`register_variable` only creates a setter for attributes that already exist, and without a
+setter the importer can't set inputs or parameters. If a value lives somewhere else, pass
+`getter=` and `setter=` functions instead. In that style, register a Float64 `time` variable
+yourself and set the metadata in `__init__` (`self.author = ...`). The examples below use it;
+`pythonfmu3 migrate` converts such a model to declarations.
 
 ### What the importer calls, and what runs in your class
 
@@ -72,6 +90,24 @@ Give inputs and parameters a `start` value: it is the value importers show and u
 until they set their own. `initial` (`exact`, `approx` or `calculated`) says how a start
 value is used; the defaults suit most models, and you only need it for Model Exchange
 states (`initial=Fmi3Initial.exact`).
+
+Declared, these are:
+
+```python
+from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
+
+
+class Variables(Fmi3Slave):
+    u: float = Input(0.0)                     # an input, set by the importer before each step
+    y: float = Output(0.0)                    # an output, computed by the model
+    gain: float = Parameter(1.0, tunable=True)  # a parameter the user can change between steps
+    mode: int = Parameter(0)                  # an integer mode switch, fixed
+
+    def do_step(self, current_time, step_size):
+        return True
+```
+
+and with `register_variable` in `__init__`:
 
 <!-- skip-test -->
 ```python
