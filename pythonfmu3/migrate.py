@@ -30,7 +30,6 @@ from xml.etree.ElementTree import tostring
 from .enums import Fmi3Causality, Fmi3Initial, Fmi3Variability
 from .declarations import make_unit
 from .fmi3slave import Fmi3SlaveBase
-from .modelexchange import ModelExchange
 from .variables import Boolean, Float64, Int32, Int64, String, UInt64
 
 _TYPES = {Float64: "float", Int32: "int", Int64: "int", UInt64: "int", Boolean: "bool", String: "str"}
@@ -136,7 +135,9 @@ def differences(old: Dict, new: Dict, cls=None) -> Tuple[List[str], List[str]]:
     if old["structure"].get("InitialUnknown", set()) != new["structure"].get("InitialUnknown", set()) - {"time"}:
         problems.append("ModelStructure InitialUnknown differs")
     for name in sorted(set(old["units"]) | set(new["units"])):
-        if old["units"].get(name) != new["units"].get(name):
+        if name not in old["units"] and name in new["units"]:
+            notes.append(f"adds the missing definition of the unit {name}")
+        elif old["units"].get(name) != new["units"].get(name):
             problems.append(f"unit {name}: definitions differ")
     for key in sorted(set(old["meta"]) | set(new["meta"])):
         if key == "modelName" or old["meta"].get(key) == new["meta"].get(key):
@@ -169,10 +170,29 @@ def _self_call(stmt, method) -> Optional[ast.Call]:
     return None
 
 
+def _assigned_attrs(func: ast.FunctionDef) -> set:
+    """Attributes a method sets: ``self.x = ...``, ``self.x[...] = ...`` or ``setattr(self, "x", ...)``."""
+    out = set()
+    for node in ast.walk(func):
+        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                while isinstance(t, ast.Subscript):
+                    t = t.value
+                for leaf in ast.walk(t):
+                    if _is_self_attr(leaf):
+                        out.add(leaf.attr)
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "setattr"
+                and len(node.args) >= 2 and isinstance(node.args[0], ast.Name) and node.args[0].id == "self"
+                and isinstance(node.args[1], ast.Constant)):
+            out.add(node.args[1].value)
+    return out
+
+
 class _Init:
     """The parts of ``__init__`` the migration needs, from its top-level statements."""
 
-    def __init__(self, func: ast.FunctionDef, source: str):
+    def __init__(self, func: ast.FunctionDef, source: str, cls_node: Optional[ast.ClassDef] = None):
         self.func = func
         self.source = source
         self.locals = {a.arg for a in func.args.args + func.args.kwonlyargs}
@@ -207,6 +227,17 @@ class _Init:
         for node in ast.walk(func):
             if isinstance(node, (ast.AugAssign,)) and _is_self_attr(node.target):
                 self.pinned.add(node.target.attr)
+        # a method called in __init__ before an attribute's assignment may set the attribute;
+        # declared, the method would change the declared value instead of being overwritten
+        methods = {n.name: _assigned_attrs(n) for n in (cls_node.body if cls_node else [])
+                   if isinstance(n, ast.FunctionDef) and n.name != "__init__"}
+        for attr, stmts in self.assignments.items():
+            for stmt in func.body:
+                if stmt is stmts[0]:
+                    break
+                for call in (n for n in ast.walk(stmt) if isinstance(n, ast.Call)):
+                    if _is_self_attr(call.func) and attr in methods.get(call.func.attr, ()):
+                        self.pinned.add(attr)
 
     def text(self, node) -> str:
         return ast.get_source_segment(self.source, node)
@@ -306,7 +337,7 @@ def _plan(cls, instance, init: _Init, module) -> _Plan:
         if reason:
             plan.kept.append((name, reason))
             continue
-        attr = var.local_name if "." in name else name
+        attr = var.local_name  # the attribute the old getter reads
         value = init.movable_value(attr)
         is_state = var.value_reference in derivative_of
         try:
@@ -342,7 +373,7 @@ def _plan(cls, instance, init: _Init, module) -> _Plan:
             der = derivative_of[var.value_reference]
             if der.name != f"der({name})":
                 kw["der_name"] = repr(der.name)
-            der_attr = der.local_name if "." in der.name else der.name
+            der_attr = der.local_name
             if der_attr != f"der_{attr}":
                 kw["der_attr"] = repr(der_attr)
             plan.remove.append(init.registrations[der.name])
@@ -432,9 +463,7 @@ def _why_not(var, init: _Init, events, derivative_of, by_vr) -> Optional[str]:
         return "its name follows an object hierarchy (nested=True)"
     if "dimensions" in var_kw and any(d.value_reference for d in var.dimensions):
         return "its size is another variable"
-    attr = var.local_name if "." in name else name
-    if attr != (name.split(".")[-1].lstrip("_") if "." in name else name):
-        return "its attribute name differs from its variable name"
+    attr = var.local_name  # the attribute the old getter reads
     if init.movable_value(attr) is None:
         return f"self.{attr} is set from something only available in __init__"
     if var.value_reference in derivative_of:
@@ -607,7 +636,7 @@ def migrate_source(path: Path) -> Result:
         except Exception as e:  # the model needs something only an importer provides
             report.append(f"{cls.__name__}: couldn't be instantiated ({type(e).__name__}: {e}); left as it is")
             continue
-        init = _Init(func, text)
+        init = _Init(func, text, cls_node)
         try:
             plan = _plan(cls, instance, init, module)
         except MigrationError as e:
@@ -624,22 +653,79 @@ def migrate_source(path: Path) -> Result:
         report += [f"  kept {n} as register_variable: {why}" for n, why in plan.kept]
     if changed:
         text = _prune_imports(text)
+        text, renumbered = _renumber(path, module, text)
+        report += renumbered
         report += _check(path, module, text)
     return Result(source, text, report, changed)
 
 
-def _check(path: Path, old_module, text: str) -> List[str]:
-    """Load the new text and compare every model's description with the old one."""
+def _load_text(path: Path, text: str):
     with tempfile.TemporaryDirectory() as tmp:
         new_path = Path(tmp) / path.name
         new_path.write_text(text)
         sys.path.insert(0, str(path.parent))
         try:
-            new_module = _load_module(new_path)
+            return _load_module(new_path)
         except Exception as e:
             raise MigrationError(f"the migrated script doesn't load ({type(e).__name__}: {e})") from e
         finally:
             sys.path.remove(str(path.parent))
+
+
+def _renumber(path: Path, old_module, text: str) -> Tuple[str, List[str]]:
+    """Variables that stay as register_variable may refer to others by value reference number
+    (``derivative=3``, ``Dimension(valueReference="1")``). Declared variables are numbered first,
+    so those numbers change: rewrite each literal to the new number of the same variable."""
+    new_module = _load_text(path, text)
+    tree = ast.parse(text)
+    edits = []  # (start line, start col, end line, end col, new text)
+    notes = []
+    for cls in _models(old_module):
+        new_cls = getattr(new_module, cls.__name__, None)
+        node = next((n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls.__name__), None)
+        if new_cls is None or node is None:
+            continue
+        try:
+            old_vars = _instantiate(cls).vars
+            new_vars = _instantiate(new_cls).vars
+        except Exception:
+            continue
+        old_name = {vr: v.name for vr, v in old_vars.items()}
+        new_vr = {v.name: vr for vr, v in new_vars.items()}
+        for call in (n for n in ast.walk(node) if isinstance(n, ast.Call)):
+            literal = None
+            if isinstance(call.func, ast.Name) and call.func.id in _TYPE_NAMES:
+                literal = next((k.value for k in call.keywords if k.arg == "derivative"), None)
+            elif isinstance(call.func, ast.Name) and call.func.id == "Dimension":
+                literal = next((k.value for k in call.keywords if k.arg == "valueReference"), None)
+            if not isinstance(literal, ast.Constant) or isinstance(literal.value, bool):
+                continue
+            try:
+                old = int(literal.value)
+            except (TypeError, ValueError):
+                continue
+            target = old_name.get(old)
+            if target is None or target not in new_vr or new_vr[target] == old:
+                continue
+            value = new_vr[target] if isinstance(literal.value, int) else str(new_vr[target])
+            edits.append((literal.lineno, literal.col_offset, literal.end_lineno, literal.end_col_offset, repr(value)))
+            notes.append(f"{cls.__name__}: value reference {old} ({target}) is now {new_vr[target]} where a kept "
+                         f"variable refers to it")
+    if not edits:
+        return text, []
+    lines = text.splitlines(keepends=True)
+    for l0, c0, l1, c1, new in sorted(edits, reverse=True):
+        if l0 != l1:
+            raise MigrationError("a value reference literal spans lines")
+        line = lines[l0 - 1]
+        b = line.encode()  # AST columns are UTF-8 byte offsets
+        lines[l0 - 1] = (b[:c0] + new.encode() + b[c1:]).decode()
+    return "".join(lines), notes
+
+
+def _check(path: Path, old_module, text: str) -> List[str]:
+    """Load the new text and compare every model's description with the old one."""
+    new_module = _load_text(path, text)
     notes = []
     for cls in _models(old_module):
         new_cls = getattr(new_module, cls.__name__, None)
@@ -676,7 +762,7 @@ def _execute(script, output=None, in_place=False, check=False):
         result = migrate_source(path)
     except MigrationError as e:
         print(f"Not migrated: {e}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     for line in result.report:
         print(line, file=sys.stderr)
     if not result.changed or check:

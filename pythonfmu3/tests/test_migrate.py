@@ -159,3 +159,169 @@ def test_migrated_fmu_runs_identically(tmp_path, example, scenario):
         assert proc.returncode == 0, proc.stdout + proc.stderr
         rows.append([line for line in proc.stdout.splitlines() if line.startswith("ROW")])
     assert len(rows[0]) >= 300 and rows[0] == rows[1]
+
+
+# --- the comparison that guards every migration -------------------------------------------------
+
+def _describe(body):
+    from pythonfmu3.migrate import describe
+    namespace = {}
+    exec("from pythonfmu3 import *\n" + textwrap.dedent(body), namespace)
+    return describe(namespace["M"](instance_name="i"))
+
+
+BASE = """
+    class M(Fmi3Slave):
+        author = "A"
+        a: float = Input(1.0, unit="m")
+        b: float = Output(0.0, event_indicator={event})
+        def do_step(self, t, dt):
+            return True
+"""
+
+
+@pytest.mark.parametrize("change, expected", [
+    (BASE.replace("Input(1.0", "Input(2.0"), "a: start '1' -> '2'"),
+    (BASE.replace('unit="m"', 'unit="mm"'), "a: unit 'm' -> 'mm'"),
+    (BASE.replace("        b: float = Output(0.0, event_indicator={event})\n", ""), "b: missing from the new model"),
+    (BASE.replace("a: float", "c: float = Local(0.0)\n        a: float"), "c: only in the new model"),
+    (BASE.replace('author = "A"', 'author = "B"'), "author: 'A' -> 'B'"),
+    (BASE.replace("class M(Fmi3Slave)", "class M(Fmi3SlaveBase, ModelExchange)")
+         .replace("def do_step(self, t, dt)", "def get_continuous_state_derivatives(self)")
+         .replace("return True", "return []"), "interfaces"),
+    (BASE.replace("{event}", "True"), "ModelStructure EventIndicator"),
+])
+def test_differences_are_found(change, expected):
+    from pythonfmu3.migrate import differences
+    old = _describe(BASE.replace("{event}", "False"))
+    new = _describe(change.replace("{event}", "False"))
+    problems, _ = differences(old, new)
+    assert any(expected in p for p in problems), problems
+    assert differences(old, old) == ([], [])
+
+
+def test_unit_definitions_are_compared():
+    from pythonfmu3.migrate import differences
+    old = _describe(BASE.replace("{event}", "False"))
+    new = _describe(BASE.replace("{event}", "False").replace(
+        "        def do_step", "        def __init__(self, **kw):\n"
+                               "            super().__init__(**kw)\n"
+                               "            self.register_units([Unit('m', factor=2.0, m=1)])\n"
+                               "        def do_step"))
+    problems, _ = differences(old, new)
+    assert problems == ["unit m: definitions differ"]
+
+
+def test_omitted_attributes_equal_the_fmi_defaults():
+    """causality local, variability continuous/discrete and initial are FMI defaults when omitted."""
+    from pythonfmu3.migrate import differences
+    explicit = _describe("""
+        class M(Fmi3Slave):
+            def __init__(self, **kw):
+                super().__init__(**kw)
+                self.x, self.n, self.y = 1.0, 1, 0.0
+                self.register_variable(Float64("x", causality=Fmi3Causality.local,
+                                               variability=Fmi3Variability.continuous))
+                self.register_variable(Int32("n", variability=Fmi3Variability.discrete))
+                self.register_variable(Float64("y", causality=Fmi3Causality.output, initial=Fmi3Initial.calculated))
+            def do_step(self, t, dt):
+                return True
+        """)
+    implicit = _describe("""
+        class M(Fmi3Slave):
+            def __init__(self, **kw):
+                super().__init__(**kw)
+                self.x, self.n, self.y = 1.0, 1, 0.0
+                self.register_variable(Float64("x"))
+                self.register_variable(Int32("n"))
+                self.register_variable(Float64("y", causality=Fmi3Causality.output))
+            def do_step(self, t, dt):
+                return True
+        """)
+    assert differences(explicit, implicit) == ([], [])
+
+
+def test_more_cases_that_stay_or_move(tmp_path):
+    path = _write(tmp_path, """
+        from pythonfmu3 import (Fmi3SlaveBase, ModelExchange, Fmi3Causality, Fmi3Variability, Fmi3Initial,
+                                Float64, Unit)
+
+        class NoInit(Fmi3SlaveBase, ModelExchange):
+            time = 0.0
+            def get_continuous_state_derivatives(self):
+                return []
+
+        class M(Fmi3SlaveBase, ModelExchange):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.time = 0.0
+                self.x = 1.0
+                self.dx = 0.0
+                self.s = 2.0
+                self.ds = 0.0
+                self.twice = 1.0
+                self.twice = 2.0
+                self.bumped = 1.0
+                self.bumped += 1.0
+                self.p = 0.5
+                self.register_variable(Float64("time", causality=Fmi3Causality.independent,
+                                               variability=Fmi3Variability.continuous))
+                self.register_variable(Float64("x", causality=Fmi3Causality.local, unit="m",
+                                               variability=Fmi3Variability.continuous, initial=Fmi3Initial.exact))
+                self.register_variable(Float64("dx", variability=Fmi3Variability.continuous, unit="m/s",
+                                               derivative=1))
+                self.register_variable(Float64("s", causality=Fmi3Causality.output, unit="m",
+                                               variability=Fmi3Variability.continuous, initial=Fmi3Initial.exact))
+                self.register_variable(Float64("ds", variability=Fmi3Variability.continuous, unit="km/s",
+                                               derivative=3))
+                self.register_variable(Float64("twice", causality=Fmi3Causality.output))
+                self.register_variable(Float64("bumped", causality=Fmi3Causality.output))
+                self.register_variable(Float64("p", causality=Fmi3Causality.parameter,
+                                               variability=Fmi3Variability.fixed, description="a parameter"))
+                self._reset()
+                self.late = 1.0
+                self.register_variable(Float64("late", causality=Fmi3Causality.output))
+
+            def _reset(self):
+                self.late = 7.0
+
+            def get_continuous_state_derivatives(self):
+                self.dx = -self.x
+                self.ds = 0.0
+                return [self.dx, self.ds]
+        """)
+    result = migrate_source(path)
+    report = "\n".join(result.report)
+    assert "NoInit: no __init__ in the class; nothing to do" in report
+    # a local state keeps its causality; its derivative keeps its name
+    assert ("x: float = State(1.0, causality=Fmi3Causality.local, unit='m', der_name='dx', der_attr='dx')"
+            in result.text)
+    assert "kept s as register_variable: its derivative's unit 'km/s' isn't the automatic one" in report
+    assert "kept ds as register_variable: the derivative of s, which stays" in report
+    # ds refers to s by number; declared variables are numbered first, so the literal follows s
+    assert "value reference 3 (s) is now" in report
+    new_vr = int(report.split("value reference 3 (s) is now ")[1].split()[0])
+    assert f"derivative={new_vr})" in result.text and "derivative=3)" not in result.text
+    assert "adds the missing definition of the unit m" in report
+    assert "kept twice as register_variable: self.twice is set from something only available" in report
+    assert "kept bumped as register_variable: self.bumped is set from something only available" in report
+    assert "p: float = Parameter(0.5, description='a parameter')" in result.text
+    # _reset() sets self.late before __init__ assigns it: declared, _reset would win instead
+    assert "kept late as register_variable: self.late is set from something only available" in report
+
+
+def test_leading_underscores(tmp_path):
+    """register_variable reads _x from self.x (it strips leading underscores); the migration keeps that."""
+    path = _write(tmp_path, """
+        from pythonfmu3 import Fmi3Slave, Fmi3Causality, Float64
+
+        class M(Fmi3Slave):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.x = 2.0
+                self.register_variable(Float64("_x", causality=Fmi3Causality.output))
+
+            def do_step(self, t, dt):
+                return True
+        """)
+    assert "x: float = Output(2.0, name='_x')" in migrate_source(path).text

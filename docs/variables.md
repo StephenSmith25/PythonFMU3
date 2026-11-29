@@ -222,4 +222,7 @@ old one, variable by variable. If anything differs, it stops and writes nothing.
 are kept (a state's derivative keeps its old name through `der_name=` and `der_attr=`), but
 value references can change, because `time` comes first and each state's derivative follows
 it; importers read value references from the model description, so only tools that hard-code
-them notice.
+them notice. Where a variable that stays refers to another by number, such as `derivative=3`
+or `Dimension(valueReference="1")`, the number is rewritten to the other variable's new value
+reference. A unit a model used without defining it gets its definition, which the report
+mentions.

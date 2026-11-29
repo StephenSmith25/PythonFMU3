@@ -208,6 +208,7 @@ def test_bouncing_ball_model_description_matches_the_old_style():
 
     old, new = load("bouncingBall_me"), load("bouncingBall_me_declared")
     rename = {"ball.derh": "der(ball.h)", "ball.derv": "der(ball.v)"}
+    assert len(old.vars) == len(new.vars)
     for (vr_o, o), (vr_n, n) in zip(old.vars.items(), new.vars.items()):
         assert vr_o == vr_n and rename.get(o.name, o.name) == n.name
         assert (type(o), o.variability, o.initial, getattr(o, "derivative", None), getattr(o, "unit", None)) == \
@@ -312,10 +313,13 @@ def _define(body: str):
 
 @pytest.mark.parametrize("body, message", [
     ("    description: str = Output('x')", "used by Fmi3SlaveBase"),
-    ("    do_step2 = 1\n    time: float = Output(0.0)", "used by Fmi3SlaveBase"),
+    ("    time: float = Output(0.0)", "time is registered automatically"),
+    ("    units: float = Output(0.0)", "used by Fmi3SlaveBase"),
+    ("    a = b = Output(0.0)", "already a"),
     ("    a: float = Output(0.0, name='z')\n    b: float = Output(0.0, name='z')", "two variables are named 'z'"),
     ("    x: int = State(1)", "must be a scalar float"),
     ("    x: float = State(1.0)\n    der_x: float = Local(0.0)", "State creates self.der_x"),
+    ("    x: float = State(1.0, der_attr='d')\n    y: float = State(1.0, der_attr='d')", "State creates self.d"),
     ("    n: int = Output(1, unit='m')", "only Float64 variables have a unit"),
     ("    w = Output()", "can't tell the FMI type"),
     ("    s = Output(np.array(['a', 'b']))", "no FMI type for numpy dtype"),
@@ -323,8 +327,27 @@ def _define(body: str):
     ("    t = Output(1.0, type=list)", "type must be one of"),
 ])
 def test_definition_errors(body, message):
-    with pytest.raises(TypeError, match=message):
+    with pytest.raises((TypeError, RuntimeError), match=message):
         _define(body)
+
+
+def test_string_arrays_and_repr():
+    with pytest.raises(TypeError, match="String arrays"):
+        _define("    s = Output(np.array(['a']), type=String)")
+    assert repr(Output(1.0)) == "Declaration(None, default=1.0)"
+
+
+def test_overriding_a_helper_default():
+    class M(Fmi3Slave):
+        a: float = Output(0.0, causality=Fmi3Causality.local, initial=Fmi3Initial.exact)
+        b: float = Input(0.0, variability=Fmi3Variability.discrete, description="sampled")
+
+        def do_step(self, t, dt):
+            return True
+
+    v = by_name(M(instance_name="i"))
+    assert (v["a"].causality, v["a"].initial) == (Fmi3Causality.local, Fmi3Initial.exact)
+    assert (v["b"].variability, v["b"].description) == (Fmi3Variability.discrete, "sampled")
 
 
 # --- units ------------------------------------------------------------------------------------

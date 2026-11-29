@@ -52,6 +52,9 @@ class Declaration:
         self.annotation: Any = None
 
     def __set_name__(self, owner, attr):
+        if self.attr is not None:
+            raise TypeError(f"{owner.__name__}.{attr}: this declaration is already {self.attr}; "
+                            f"declare each variable with its own Input(...), Output(...), ...")
         self.attr = attr
         if self.name is None:
             self.name = attr
@@ -196,29 +199,34 @@ def _annotations(cls) -> Dict[str, Any]:
 
 def Input(default: Any = None, **kwargs) -> Any:
     """An input: set by the importer. Float64 inputs are continuous, others discrete."""
-    return Declaration(default, causality=Fmi3Causality.input, **kwargs)
+    kwargs.setdefault("causality", Fmi3Causality.input)
+    return Declaration(default, **kwargs)
 
 
 def Output(default: Any = None, **kwargs) -> Any:
     """An output: computed by the model. Float64 outputs are continuous, others discrete."""
-    return Declaration(default, causality=Fmi3Causality.output, **kwargs)
+    kwargs.setdefault("causality", Fmi3Causality.output)
+    return Declaration(default, **kwargs)
 
 
 def Parameter(default: Any = None, *, tunable: bool = False, **kwargs) -> Any:
     """A parameter: fixed after initialisation, or ``tunable=True`` to allow changes between steps."""
     kwargs.setdefault("variability", Fmi3Variability.tunable if tunable else Fmi3Variability.fixed)
-    return Declaration(default, causality=Fmi3Causality.parameter, **kwargs)
+    kwargs.setdefault("causality", Fmi3Causality.parameter)
+    return Declaration(default, **kwargs)
 
 
 def Local(default: Any = None, **kwargs) -> Any:
     """A local variable, visible to the importer but not an input or output."""
-    return Declaration(default, causality=Fmi3Causality.local, **kwargs)
+    kwargs.setdefault("causality", Fmi3Causality.local)
+    return Declaration(default, **kwargs)
 
 
 def Constant(default: Any = None, **kwargs) -> Any:
     """A constant: its value never changes."""
     kwargs.setdefault("variability", Fmi3Variability.constant)
-    return Declaration(default, causality=Fmi3Causality.local, **kwargs)
+    kwargs.setdefault("causality", Fmi3Causality.local)
+    return Declaration(default, **kwargs)
 
 
 def State(default: Any = 0.0, *, der_name: Optional[str] = None, der_attr: Optional[str] = None, **kwargs) -> Any:

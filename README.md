@@ -20,6 +20,10 @@ writes and tests models for you, and you can share a model as a link.
 - **Listed on the [FMI tools page](https://fmi-standard.org/tools/)** at fmi-standard.org.
 - **Runs in any FMI 3.0 importer:** Python-based tools such as FMPy, and native tools such
   as Simulink, OMSimulator and `fmusim`.
+- **Variables declared like dataclass fields:** `T: float = Output(293.15, unit="K")`, with
+  units, arrays and Model Exchange states handled for you
+  ([Declaring variables](https://pythonfmu3.readthedocs.io/en/latest/variables/));
+  `pythonfmu3 migrate` converts existing models.
 - **Co-Simulation and Model Exchange**, with events, arrays, structural parameters, units,
   enumerations and FMU state.
 - **[PythonFMU3 Studio](docs/studio.md):** `pythonfmu3 studio` opens a local app to write,

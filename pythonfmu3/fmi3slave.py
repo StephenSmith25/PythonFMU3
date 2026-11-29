@@ -122,7 +122,10 @@ class Fmi3SlaveBase(object):
         reserved = _reserved_names()
         names: Dict[str, str] = {"time": "time (registered automatically)"}
         attrs = set(merged)
+        derivative_attrs: Dict[str, str] = {}
         for decl in merged.values():
+            if decl.attr == "time":
+                raise TypeError(f"{cls.__name__}.time: time is registered automatically; don't declare it")
             if decl.attr in reserved:
                 raise TypeError(f"{cls.__name__}.{decl.attr}: the name is used by Fmi3SlaveBase; pick another "
                                 f"attribute name (name=... can still set the FMI name)")
@@ -131,9 +134,11 @@ class Fmi3SlaveBase(object):
                 if n in names:
                     raise TypeError(f"{cls.__name__}: two variables are named {n!r} ({names[n]} and {decl.attr})")
                 names[n] = decl.attr
-            if decl.kind == "state" and (decl.derivative_attr in attrs or decl.derivative_attr in reserved):
-                raise TypeError(f"{cls.__name__}.{decl.attr}: State creates self.{decl.derivative_attr}, "
-                                f"which is already used")
+            if decl.kind == "state":
+                der = decl.derivative_attr
+                if der in attrs or der in reserved or der in derivative_attrs:
+                    raise TypeError(f"{cls.__name__}.{decl.attr}: State creates self.{der}, which is already used")
+                derivative_attrs[der] = decl.attr
         cls._fmi_declarations = list(merged.values())
 
     def _register_declarations(self):
