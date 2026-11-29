@@ -11,13 +11,17 @@ Model Exchange FMUs are used for continuous-time simulation where an external so
 ### Required Methods
 Model Exchange FMUs inherit from `Fmi3SlaveBase` and the `ModelExchange` mixin (add
 `CoSimulation` too for an FMU that supports both interfaces). You must:
-- define `self.time` in `__init__` (the importer sets it through `fmi3SetTime`)
+- have a `time` variable: declared models get it automatically; with `register_variable`
+  only, define `self.time` in `__init__` and register it (the importer sets it through
+  `fmi3SetTime`)
 - implement `get_continuous_state_derivatives()`: return the derivatives of the
-  continuous states, in the order the derivative variables were registered
+  continuous states, in the order the states are declared (or their derivative variables
+  registered)
 
 Optional:
 - `get_nominals_of_continuous_states(n)`: nominal values for scaling (default: all `1.0`)
-- `get_event_indicators()`: one value per variable registered with `has_event_indicator=True`
+- `get_event_indicators()`: one value per variable declared with `event_indicator=True` (or
+  registered with `has_event_indicator=True`)
 - `update_discrete_states()`: return an `Fmi3UpdateDiscreteStatesResult` (see below)
 
 The continuous states are the variables referenced by each derivative's `derivative=`

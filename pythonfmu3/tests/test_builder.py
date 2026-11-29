@@ -239,3 +239,21 @@ def test_class_with_multiline_bases(tmp_path):
     fmu = FmuBuilder.build_FMU(script, dest=tmp_path)
     with zipfile.ZipFile(fmu) as files:
         assert files.read("resources/slavemodule.txt").decode().splitlines() == ["multiline", "Multi"]
+
+
+def test_rebuild_after_a_same_size_edit_uses_the_new_source(tmp_path):
+    """The model description must come from the current source, not __pycache__ bytecode keyed on
+    mtime in whole seconds and size (an edit_model followed by build_fmu hit this)."""
+    script = tmp_path / "gainmodel.py"
+    model = ("from pythonfmu3 import Fmi3Slave, Output\n\n"
+             "class GainModel(Fmi3Slave):\n    y: float = Output({}, initial=Fmi3Initial.exact)\n\n"
+             "    def do_step(self, t, dt):\n        return True\n")
+    model = model.replace("from pythonfmu3 import Fmi3Slave, Output", "from pythonfmu3 import Fmi3Initial, Fmi3Slave, Output")
+    starts = []
+    for value in ("2.0", "4.0"):                       # same size, same second
+        script.write_text(model.format(value))
+        fmu = FmuBuilder.build_FMU(script, dest=tmp_path / value)
+        with zipfile.ZipFile(fmu) as files:
+            xml = files.read("modelDescription.xml").decode()
+        starts.append(xml.split('name="y"')[1].split('start="')[1].split('"')[0])
+    assert starts == ["2", "4"]

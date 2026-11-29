@@ -13,11 +13,17 @@ def test_migration_guide_example():
     if not GUIDE.exists():
         pytest.skip("docs/migration.md is only available in a source checkout")
 
-    namespace = {}
-    for code in extract_python_code_from_md(GUIDE):   # the FMI 2.0 blocks are marked `python skip`
+    # the FMI 2.0 blocks are marked `python skip`; the two PythonFMU3 versions must behave the same
+    blocks = [code for code in extract_python_code_from_md(GUIDE) if "class Integrator" in code]
+    assert len(blocks) == 2
+    for code in blocks:
+        namespace = {}
         exec(code, namespace)
+        _check_integrator(namespace["Integrator"])
 
-    model = namespace["Integrator"](instance_name="test")
+
+def _check_integrator(cls):
+    model = cls(instance_name="test")
     description = model.to_xml()
     assert description.get("author") == "Jane Doe"
     assert [v.causality.name for v in model.vars.values()][0] == "independent"

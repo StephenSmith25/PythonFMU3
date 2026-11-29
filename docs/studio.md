@@ -95,11 +95,11 @@ The status bar at the bottom of the Studio shows which of these were found.
 
 | Check | Why it matters |
 | --- | --- |
-| No independent variable | FMI 3.0 expects the time variable to be declared: register a `Float64` with `causality=Fmi3Causality.independent`. |
-| Input or parameter not settable | `register_variable` only creates a setter if the attribute already exists, so importers can't set it. Create the attribute first, or pass `setter=`. |
+| No independent variable | FMI 3.0 expects a time variable. Models that declare their variables get one automatically; with `register_variable` only, register a `Float64` with `causality=Fmi3Causality.independent`. |
+| Input or parameter not settable | `register_variable` only creates a setter if the attribute already exists, so importers can't set it. Create the attribute first, or pass `setter=`. (Declared variables always get one.) |
 | Integer, Boolean or String marked continuous | Only `Float64` variables can be continuous; use `discrete`, or `fixed`/`tunable` for parameters. |
 | Name starting with `_` | PythonFMU3 strips leading underscores when it looks up the attribute, so `_x` reads `self.x`. |
-| Class attribute ignored | `author`, `description`, `license`, `version` and `copyright` must be set in `__init__` (`self.author = ...`); class-level values don't reach the model description. |
+| Class attribute ignored | In a model that only uses `register_variable`, class-level `author`, `description`, `license`, `version` and `copyright` don't reach the model description: set them in `__init__` (`self.author = ...`), or declare the variables at class level, where class attributes are used. |
 | Model description can't be generated | Any error raised while building the model description, with its message. |
 
 If the model can't be loaded at all, for example because of a syntax error, the Checks

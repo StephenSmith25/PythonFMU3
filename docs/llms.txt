@@ -22,7 +22,7 @@ class Gain(Fmi3Slave):
 
     def do_step(self, current_time, step_size):
         self.y = self.k * self.u
-        self.time = current_time + step_size
+        self.time = current_time + step_size   # optional: keeps the time variable current
         return True
 ```
 
@@ -34,7 +34,8 @@ Rules that are easy to get wrong:
   Exchange) `State`: `name: float = Output(default, unit="m")`. The annotation or default
   picks the type (`float` Float64, `int` Int32, `bool` Boolean, `str` String; `type=Int64`
   for 64-bit); a numpy array default makes an array variable. `time` is registered
-  automatically; don't register it again.
+  automatically; don't register it again. Updating `self.time` in `do_step` is optional in
+  Co-Simulation; in Model Exchange the importer sets it.
 - `State(2.0)` on `x` also creates the derivative `der(x)`, set as `self.der_x` in
   `get_continuous_state_derivatives()`.
 - Units are strings (`unit="W/(m2.K)"`) and get their definitions automatically.

@@ -325,3 +325,26 @@ def test_leading_underscores(tmp_path):
                 return True
         """)
     assert "x: float = Output(2.0, name='_x')" in migrate_source(path).text
+
+
+def test_helper_locals_go_with_what_used_them(tmp_path):
+    """A local only the moved registrations used (tunable = dict(...)) goes too, and so does an
+    __init__ left with nothing else."""
+    path = _write(tmp_path, """
+        from pythonfmu3 import Fmi3Slave, Fmi3Causality, Fmi3Variability, Float64
+
+        class M(Fmi3Slave):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                tunable = dict(causality=Fmi3Causality.parameter, variability=Fmi3Variability.tunable)
+                self.a = 1.0
+                self.b = 2.0
+                self.register_variable(Float64("a", start=1.0, **tunable))
+                self.register_variable(Float64("b", start=2.0, **tunable))
+
+            def do_step(self, t, dt):
+                return True
+        """)
+    text = migrate_source(path).text
+    assert "tunable = dict" not in text and "def __init__" not in text
+    assert "a: float = Parameter(1.0, tunable=True)" in text

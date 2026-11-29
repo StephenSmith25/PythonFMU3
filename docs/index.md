@@ -32,40 +32,26 @@ pip install pythonfmu3
 **1. Write the model** in a file, `my_model.py`:
 
 ```python
-from pythonfmu3 import Fmi3Causality, Fmi3Slave, Fmi3Variability, Float64
+from pythonfmu3 import Fmi3Slave, Input, Output
 
 
 class MyModel(Fmi3Slave):
+    description = "Doubles its input"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.description = "Doubles its input"
-
-        # 1. Create every attribute first...
-        self.time = 0.0
-        self.input = 0.0
-        self.output = 0.0
-
-        # 2. ...then register it as an FMU variable (the name is the attribute name)
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent,
-                                       variability=Fmi3Variability.continuous))
-        self.register_variable(Float64("input", causality=Fmi3Causality.input, start=0.0))
-        self.register_variable(Float64("output", causality=Fmi3Causality.output))
+    input: float = Input(0.0)      # set by the importer
+    output: float = Output(0.0)    # computed by the model
 
     def do_step(self, current_time, step_size):
         # Called by the importer to advance the model from current_time by step_size
         self.output = 2.0 * self.input
-        self.time = current_time + step_size
         return True
 ```
 
-Two rules catch most first-time problems:
-
-- **Register a `time` variable** (causality `independent`) and keep `self.time` up to
-  date. FMI 3.0 expects every FMU to declare its independent variable.
-- **Create each attribute before registering it.** `register_variable` only creates a
-  setter for attributes that already exist, and without a setter the importer can't set
-  your inputs and parameters.
+Each line in the class body declares one FMU variable, and inside your methods it's an
+ordinary attribute. PythonFMU3 adds the `time` variable FMI 3.0 requires, so there is nothing
+else to register. [Declaring variables](variables.md) covers parameters, units, arrays and
+Model Exchange states, and how this relates to the explicit `register_variable` style used by
+older models.
 
 **2. Build the FMU:**
 
@@ -95,7 +81,7 @@ and shareable links.
 An FMU built by PythonFMU3 is a zip file containing:
 
 - **your script** and a copy of the `pythonfmu3` package, in `resources/`;
-- **`modelDescription.xml`**, generated from the variables you registered;
+- **`modelDescription.xml`**, generated from the variables you declared (or registered);
 - **a native library** for each platform, implementing the FMI 3.0 C API. It starts (or
   reuses) a Python interpreter and forwards every FMI call to your class: `fmi3DoStep`
   calls `do_step`, `fmi3GetFloat64` reads your attributes, and so on.
@@ -123,7 +109,9 @@ derivatives and the importer's solver integrates them), or both in one FMU.
   structural parameter;
 - every causality (parameter, calculated parameter, structural parameter, input, output,
   local, independent) and variability; units; start values and `initial`; custom getters
-  and setters; structured names such as `ball.h`.
+  and setters; structured names such as `ball.h`;
+- declared at class level (`x: float = Output(0.0, unit="m")`) or registered explicitly
+  with `register_variable`, or both in one model.
 
 **Behaviour:**
 

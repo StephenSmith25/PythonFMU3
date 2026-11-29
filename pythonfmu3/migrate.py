@@ -18,7 +18,6 @@ name); any difference stops the migration. Value references can change (``time``
 and a state's derivative follows it); importers read them from the model description.
 """
 import ast
-import importlib.util
 import inspect
 import sys
 import tempfile
@@ -57,15 +56,9 @@ def _effective_initial(causality, variability, initial):
 # --- loading --------------------------------------------------------------------------------
 
 def _load_module(path: Path):
-    name = f"_pythonfmu3_migrate_{uuid.uuid4().hex}"
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(path.parent))
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.path.remove(str(path.parent))
-    return module
+    """Run the script from its current source (never stale bytecode; see studio.worker.load_source)."""
+    from .studio.worker import load_source
+    return load_source(Path(path), f"_pythonfmu3_migrate_{uuid.uuid4().hex}")
 
 
 def _models(module) -> List[type]:
@@ -408,10 +401,10 @@ def _plan(cls, instance, init: _Init, module) -> _Plan:
                        for name, u in instance.units.items())
         if standard and set(instance.units) == used_by_moved and not (used_by_kept & set(instance.units)):
             plan.remove.extend(init.register_units)
-            plan.remove.extend(_unit_locals(init, plan.remove))
 
     # metadata
     if plan.moved:
+        plan.remove.extend(_unused_locals(init, plan.remove))
         super_line = next((st.lineno for st in init.func.body if _is_super_init(st)), None)
         for key in _METADATA:
             stmts = init.assignments.get(key, [])
@@ -428,21 +421,29 @@ def _plan(cls, instance, init: _Init, module) -> _Plan:
     return plan
 
 
-def _unit_locals(init: _Init, removed) -> List[ast.stmt]:
-    """``unit1 = Unit(...)`` statements only the removed statements use."""
-    removed_ids = {id(s) for s in removed}
+def _unused_locals(init: _Init, removed) -> List[ast.stmt]:
+    """Local assignments in __init__ (``unit1 = Unit(...)``, ``tunable = dict(...)``) that only the
+    removed statements used."""
     out = []
-    for stmt in init.func.body:
-        if (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
-                and isinstance(stmt.value, ast.Call) and isinstance(stmt.value.func, ast.Name)
-                and stmt.value.func.id == "Unit"):
+    while True:
+        gone = {id(s) for s in list(removed) + out}
+        found = False
+        for stmt in init.func.body:
+            if id(stmt) in gone or not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1
+                                        and isinstance(stmt.targets[0], ast.Name)):
+                continue
             name = stmt.targets[0].id
-            used = any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
-                       for s in init.func.body if id(s) not in removed_ids and s is not stmt for n in ast.walk(s))
-            if not used:
-                out.append(stmt)
-    return out
 
+            def uses(statements):
+                return any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
+                           for st in statements for n in ast.walk(st))
+            removed_stmts = [st for st in init.func.body if id(st) in gone]
+            kept_stmts = [st for st in init.func.body if id(st) not in gone and st is not stmt]
+            if uses(removed_stmts) and not uses(kept_stmts):
+                out.append(stmt)
+                found = True
+        if not found:
+            return out
 
 def _why_not(var, init: _Init, events, derivative_of, by_vr) -> Optional[str]:
     name = var.name
@@ -581,8 +582,17 @@ def _add_imports(text: str, names: set) -> str:
     if not missing:
         return text
     lines = text.splitlines(keepends=True)
+    last = imports[-1] if imports else None
+    if last is not None and last.lineno == last.end_lineno and "(" not in lines[last.lineno - 1]:
+        # extend the existing import line
+        names_now = [a.name + (f" as {a.asname}" if a.asname else "") for a in last.names]
+        merged = "from pythonfmu3 import " + ", ".join(names_now + missing)
+        if len(merged) <= 99:
+            indent = lines[last.lineno - 1][:last.col_offset]
+            lines[last.lineno - 1] = indent + merged + "\n"
+            return "".join(lines)
     line = f"from pythonfmu3 import {', '.join(missing)}\n"
-    at = imports[-1].end_lineno if imports else 0
+    at = last.end_lineno if last is not None else 0
     lines.insert(at, line)
     return "".join(lines)
 
@@ -620,6 +630,7 @@ def migrate_source(path: Path) -> Result:
     report: List[str] = []
     text = source
     changed = False
+    needed: set = set()
     for cls in _models(module):
         if vars(cls).get("_fmi_declarations"):
             report.append(f"{cls.__name__}: already declares its variables; nothing to do")
@@ -647,12 +658,13 @@ def migrate_source(path: Path) -> Result:
             report += [f"  kept {n}: {why}" for n, why in plan.kept]
             continue
         text = _rewrite(text, cls_node, init, plan)
-        text = _add_imports(text, plan.helpers | plan.extra_imports)
+        needed |= plan.helpers | plan.extra_imports
         changed = True
         report.append(f"{cls.__name__}: declared {len(plan.moved)} variable(s) at class level")
         report += [f"  kept {n} as register_variable: {why}" for n, why in plan.kept]
     if changed:
         text = _prune_imports(text)
+        text = _add_imports(text, needed)
         text, renumbered = _renumber(path, module, text)
         report += renumbered
         report += _check(path, module, text)

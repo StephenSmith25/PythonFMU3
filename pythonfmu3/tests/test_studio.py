@@ -133,7 +133,7 @@ def test_api_round_trip(app):
     status, body = call(httpd, "/api/file?path=model.py")
     content = json.loads(body)["result"]["content"]
     assert "class Dahlquist" in content
-    assert call(httpd, "/api/file", {"path": "model.py", "content": content.replace("self.k = 1.0", "self.k = 2.0")})[0] == 200
+    assert call(httpd, "/api/file", {"path": "model.py", "content": content.replace("k: float = Parameter(1.0)", "k: float = Parameter(2.0)")})[0] == 200
     status, body = call(httpd, "/api/analyze", {"path": "model.py"})
     k = next(v for v in json.loads(body)["result"]["variables"] if v["name"] == "k")
     assert k["start"] == 2.0
@@ -232,3 +232,18 @@ def test_cli_parser_and_missing_folder(tmp_path):
     assert args["no_browser"] and args["port"] == 0 and args["execute"] is studio.main
     with pytest.raises(SystemExit, match="is not a folder"):
         studio.main(str(tmp_path / "missing"), no_browser=True)
+
+
+def test_an_edited_model_is_reloaded_not_read_from_stale_bytecode(tmp_path):
+    """Python's bytecode cache keys on the file's mtime (whole seconds) and size, so an edit that
+    keeps the size within the same second used to load the old code (seen as stale simulations
+    after an agent's edit_model)."""
+    from pythonfmu3.studio import worker as w
+    path = tmp_path / "gain.py"
+    model = ("from pythonfmu3 import Fmi3Slave, Output\n\n"
+             "class Gain(Fmi3Slave):\n    y: float = Output({})\n\n"
+             "    def do_step(self, t, dt):\n        return True\n")
+    path.write_text(model.format("2.0"))
+    assert w.instantiate(w.load_model_class(path), path).y == 2.0
+    path.write_text(model.format("4.0"))                      # same size, same second
+    assert w.instantiate(w.load_model_class(path), path).y == 4.0

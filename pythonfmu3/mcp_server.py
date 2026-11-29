@@ -24,46 +24,47 @@ PythonFMU3 packages a Python class as an FMI 3.0 FMU (Functional Mock-up Unit) t
 tools can import. Work in this order: write the model, run_checks until there are no errors,
 simulate to check the behaviour is plausible, then build_fmu.
 
-Writing a model by hand:
+Writing a model by hand: declare each variable in the class body.
 
-    from pythonfmu3 import Fmi3Slave, Fmi3Causality, Fmi3Variability, Float64, Int32, Boolean, Unit
+    from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
 
-    class Tank(Fmi3Slave):                       # Co-Simulation
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-            self.author = "..."                  # metadata must be set in __init__
-            self.description = "..."
-            self.time = 0.0                      # 1. create every attribute first...
-            self.q_in = 0.0
-            self.area = 2.0
-            self.level = 1.0
-            self.register_units([Unit(name="m", m=1), Unit(name="m3/s", m=3, s=-1), Unit(name="m2", m=2)])
-            # 2. ...then register it (the variable name is the attribute name)
-            self.register_variable(Float64("time", causality=Fmi3Causality.independent,
-                                           variability=Fmi3Variability.continuous))
-            self.register_variable(Float64("q_in", causality=Fmi3Causality.input, start=0.0, unit="m3/s"))
-            self.register_variable(Float64("area", causality=Fmi3Causality.parameter,
-                                           variability=Fmi3Variability.tunable, start=2.0, unit="m2"))
-            self.register_variable(Float64("level", causality=Fmi3Causality.output, unit="m"))
+    class Tank(Fmi3Slave):                        # Co-Simulation
+        author = "..."                            # metadata: class attributes
+        description = "..."
+
+        q_in: float = Input(0.0, unit="m3/s")     # set by the importer every step
+        area: float = Parameter(2.0, unit="m2", tunable=True)
+        level: float = Output(1.0, unit="m")      # computed by the model
 
         def do_step(self, current_time, step_size):
             self.level += self.q_in / self.area * step_size
-            self.time = current_time + step_size
-            return True                          # False stops the simulation
+            return True                           # False stops the simulation
 
-Rules: register a Float64 "time" (independent, continuous) and keep it updated; create attributes
-before register_variable (otherwise inputs and parameters can't be set); only Float64 can be
-continuous (Int32, Boolean, ... use discrete, or fixed/tunable for parameters); parameters use
-variability fixed or tunable; give inputs and parameters start values; don't start names with "_";
-one model class per file. Units: Unit(name, <SI base exponents kg m s A K mol cd rad>, factor=,
-offset=), e.g. degC is Unit(name="degC", K=1, offset=273.15).
+Rules: Input, Output, Parameter (fixed; tunable=True for tunable), Local and Constant declare
+variables; they are plain attributes inside methods. The annotation or default picks the type:
+float is Float64, int Int32, bool Boolean, str String (type=Int64 or type=UInt64 for 64-bit);
+a numpy array default (np.zeros(10)) makes a fixed-size array. A "time" variable is registered
+automatically: don't declare or register it; updating self.time in do_step is optional. Units
+are strings such as "m3/s", "W/(m2.K)", "kPa" or "degC" and get their definitions
+automatically. Give inputs and parameters sensible defaults (they are the start values);
+name= sets an FMI name that differs from the attribute (such as "tank.level"); don't start
+attribute names with "_"; one model class per file.
 
 Model Exchange: inherit Fmi3SlaveBase and ModelExchange (add CoSimulation to support both).
-Register each state (continuous, initial=Fmi3Initial.exact, start=...) and its derivative
-(local, continuous, derivative=<value reference of the state>; value references count 0, 1, 2...
-in registration order). Implement get_continuous_state_derivatives() returning the derivatives
-in state order; for events use has_event_indicator=True, get_event_indicators() and
+Declare each continuous state with State(start, unit=...): it also creates the derivative
+der(x), which you set as self.der_x. Implement get_continuous_state_derivatives() setting
+and returning the derivatives in the order the states are declared. For events, pass
+event_indicator=True on the variable, and implement get_event_indicators() and
 update_discrete_states(). The bouncing_ball template shows this.
+
+Variables only known at run time (a number of layers read from a parameter), Enumeration
+variables, arrays sized by a structural parameter, and values kept on another object still use
+the explicit style, which mixes with declarations: in __init__, after
+super().__init__(**kwargs), create the attribute and then call
+self.register_variable(Float64("name", causality=Fmi3Causality.output, ...)). In that style
+only Float64 can be continuous (Int32, Boolean, ... use discrete, or fixed/tunable for
+parameters), and a model that declares nothing must register a Float64 "time" itself
+(causality independent, variability continuous) and set metadata in __init__.
 
 Start from a template when one is close (list_templates, copy_template) and adapt it with
 edit_model; edit_model is also the cheap way to fix problems.
