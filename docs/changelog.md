@@ -1,6 +1,23 @@
 # Changelog
 
-## 1.3.0 (unreleased)
+## Unreleased
+
+### Changed
+- **Faster Float64 arrays across the FMI boundary.** `fmi3SetFloat64` and `fmi3GetFloat64`
+  now pass Float64 array variables as one block of memory instead of one Python float per
+  element: about 40 times faster to set and 25 times faster to get a 10,000-element array
+  (`benchmarks/fmi_array_io.py`). Scalars, other types, custom getters and setters, models
+  that override `get_float64`/`set_float64`, and models without numpy work as before.
+
+### Fixed
+- An importer that called an FMI function PythonFMU3 doesn't support (such as
+  `fmi3GetFloat32`, `fmi3GetClock` or `fmi3GetBinary`) crashed. Those functions now
+  return `fmi3Error` and log a message.
+- `repr()` of an `EnumerationType` item no longer recurses forever, and an
+  `EnumerationType` without values no longer fails.
+- Log messages (`LogMsg`) print with their closing parenthesis.
+
+## 1.3.0 (2026-11-18)
 
 ### Added
 - **Jupyter support** (`%load_ext pythonfmu3`): the `%%fmu` cell magic saves, checks and

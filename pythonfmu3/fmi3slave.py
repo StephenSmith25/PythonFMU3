@@ -19,6 +19,20 @@ from .variables import Boolean, Enumeration, Int32, Int64, UInt64, Float64, Mode
 from .variable_types import VariableType
 from .unit import Unit
 
+
+_NUMPY = []
+
+
+def _numpy():
+    """numpy if installed (it is optional), else None. Imported once."""
+    if not _NUMPY:
+        try:
+            import numpy
+        except ImportError:
+            numpy = None
+        _NUMPY.append(numpy)
+    return _NUMPY[0]
+
 ModelOptions = namedtuple("ModelOptions", ["name", "value", "cli"])
 
 FMI3_MODEL_OPTIONS_COMMON: List[ModelOptions] = [
@@ -249,12 +263,14 @@ class Fmi3SlaveBase(object):
         if var.getter is None:
             if hasattr(var, "dimensions") and len(var.dimensions) > 0:
                 var.getter = lambda: getattr(owner, var.local_name).flatten().tolist()
+                var._array_source = (owner, var.local_name)  # lets the wrapper skip the list
             else:
                 var.getter = lambda: getattr(owner, var.local_name)
         if var.setter is None and hasattr(owner, var.local_name) and var.variability != Fmi3Variability.constant:
             if hasattr(var, "dimensions") and len(var.dimensions) > 0:
                 import numpy as np
                 var.setter = lambda v: setattr(owner, var.local_name, np.reshape(v, getattr(owner, var.local_name).shape))
+                var._array_target = True  # the default setter accepts a numpy array
             else:
                 var.setter = lambda v: setattr(owner, var.local_name, v)
         
@@ -347,6 +363,59 @@ class Fmi3SlaveBase(object):
                     f"Variable with valueReference={vr} is not of type Float64!"
                 )
         return refs
+
+    # Fast path for the native wrapper: Float64 arrays cross the FMI boundary as one block of
+    # memory instead of one Python float per element. It is used only when a requested
+    # variable is an array with the default accessor; everything else (scalars, custom
+    # getters/setters, a subclass overriding get_float64/set_float64, no numpy) goes through
+    # get_float64/set_float64 exactly as before.
+
+    def _get_float64_values(self, vrs: List[int]):
+        """get_float64 for the wrapper: the values as native float64 bytes when that is faster,
+        else the list from get_float64."""
+        np = _numpy()
+        if len(vrs) == 1 and np is not None and type(self).get_float64 is Fmi3SlaveBase.get_float64:
+            var = self.vars[vrs[0]]            # the common case: one array variable
+            source = getattr(var, "_array_source", None)
+            if source is not None and isinstance(var, Float64):
+                return np.asarray(getattr(*source), dtype=np.float64).tobytes()
+        if (np is None or type(self).get_float64 is not Fmi3SlaveBase.get_float64
+                or not any(isinstance(self.vars[vr], Float64) and hasattr(self.vars[vr], "_array_source")
+                           for vr in vrs)):
+            return self.get_float64(vrs)
+        parts = []
+        for vr in vrs:
+            var = self.vars[vr]
+            if not isinstance(var, Float64):
+                return self.get_float64(vrs)    # raises the usual TypeError
+            if len(var.dimensions) == 0:
+                parts.append(np.array([float(var.getter())]))
+            elif hasattr(var, "_array_source"):
+                owner, name = var._array_source
+                parts.append(np.asarray(getattr(owner, name), dtype=np.float64).ravel())
+            else:
+                parts.append(np.asarray(var.getter(), dtype=np.float64).ravel())
+        return np.concatenate(parts).astype(np.float64, copy=False).tobytes()
+
+    def _set_float64_values(self, vrs: List[int], data: bytes):
+        """set_float64 for the wrapper; `data` holds the values as native float64."""
+        np = _numpy()
+        if (np is None or type(self).set_float64 is not Fmi3SlaveBase.set_float64
+                or not all(isinstance(self.vars[vr], Float64) for vr in vrs)
+                or not any(getattr(self.vars[vr], "_array_target", False) for vr in vrs)):
+            return self.set_float64(vrs, memoryview(data).cast("d").tolist())
+        values = np.frombuffer(data, dtype=np.float64)
+        offset = 0
+        for vr in vrs:
+            var = self.vars[vr]
+            size = var.size(self.vars)
+            if size > 1:
+                chunk = values[offset:offset + size]
+                # copy: the buffer belongs to the wrapper and is read-only
+                var.setter(chunk.copy() if getattr(var, "_array_target", False) else chunk.tolist())
+            else:
+                var.setter(float(values[offset]))
+            offset += size
 
     def get_boolean(self, vrs: List[int]) -> List[bool]:
         refs = list()

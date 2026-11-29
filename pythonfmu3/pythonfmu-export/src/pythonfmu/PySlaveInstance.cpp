@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <mutex>
 #include <regex>
@@ -451,6 +452,19 @@ void PySlaveInstance::Terminate()
 void PySlaveInstance::SetFloat64(const cppfmu::FMIValueReference* vr, std::size_t nvr, const cppfmu::FMIFloat64* values, std::size_t nValues)
 {
     py_safe_run([&]() {
+        // Arrays only (more values than variables): one copy of the raw values, which Python
+        // turns into a numpy array. Scalars keep the list path, which is faster for them.
+        if (nValues > nvr && PyObject_HasAttrString(pInstance_, "_set_float64_values")) {
+            PyRef data(PyBytes_FromStringAndSize(reinterpret_cast<const char*>(values),
+                                                 static_cast<Py_ssize_t>(nValues * sizeof(cppfmu::FMIFloat64))));
+            if (!data) handle_py_exception("[set_float64] building values");
+            PyRef vrs(makeVrList(vr, nvr));
+            if (!vrs) handle_py_exception("[set_float64] building value references");
+            PyRef result(PyObject_CallMethod(pInstance_, "_set_float64_values", "(OO)", vrs.get(), data.get()));
+            if (!result) handle_py_exception("[set_float64]");
+            clearLogBuffer();
+            return;
+        }
         callSetter("set_float64", vr, nvr, makeValueList(values, nValues, [](cppfmu::FMIFloat64 v) { return PyFloat_FromDouble(v); }));
     });
 }
@@ -493,6 +507,38 @@ void PySlaveInstance::SetString(const cppfmu::FMIValueReference* vr, std::size_t
 void PySlaveInstance::GetFloat64(const cppfmu::FMIValueReference* vr, std::size_t nvr, cppfmu::FMIFloat64* values, std::size_t nValues) const
 {
     py_safe_run([&]() {
+        if (nValues > nvr && PyObject_HasAttrString(pInstance_, "_get_float64_values")) {
+            PyRef vrs(makeVrList(vr, nvr));
+            if (!vrs) handle_py_exception("[get_float64] building value references");
+            PyRef result(PyObject_CallMethod(pInstance_, "_get_float64_values", "(O)", vrs.get()));
+            if (!result) handle_py_exception("[get_float64]");
+            if (PyBytes_Check(result.get())) {
+                // The values as native float64 bytes (from a numpy array): copy them in one go.
+                // bytes rather than the buffer protocol keeps to the stable ABI of Python 3.2+.
+                char* data = nullptr;
+                Py_ssize_t length = 0;
+                if (PyBytes_AsStringAndSize(result.get(), &data, &length) != 0) {
+                    handle_py_exception("[get_float64] reading values");
+                }
+                const auto available = static_cast<std::size_t>(length) / sizeof(cppfmu::FMIFloat64);
+                if (available < nValues) {
+                    clearLogBuffer();
+                    std::ostringstream oss;
+                    oss << "[get_float64] returned " << available << " values, but " << nValues << " were requested";
+                    throw std::runtime_error(oss.str());
+                }
+                std::memcpy(values, data, nValues * sizeof(cppfmu::FMIFloat64));
+                clearLogBuffer();
+                return;
+            }
+            checkListSize(result.get(), nValues, "get_float64");
+            for (std::size_t i = 0; i < nValues; i++) {
+                values[i] = PyFloat_AsDouble(PyList_GetItem(result.get(), i));
+            }
+            if (PyErr_Occurred()) handle_py_exception("[get_float64] conversion");
+            clearLogBuffer();
+            return;
+        }
         PyRef refs(callGetter("get_float64", vr, nvr, nValues));
         for (std::size_t i = 0; i < nValues; i++) {
             values[i] = PyFloat_AsDouble(PyList_GetItem(refs.get(), i));
