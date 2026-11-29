@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-11-29)
 
 ### Added
 - **Declare variables at class level.** `Input`, `Output`, `Parameter`, `Local`, `Constant`
@@ -11,16 +11,16 @@
   class attributes `author`, `description` and the rest fill in the metadata. Values are plain
   attributes at run time. `register_variable` still works, unchanged, and mixes with
   declarations. See [Declaring variables](variables.md).
+- **`pythonfmu3 migrate model.py`** rewrites an existing model's `register_variable` calls as
+  declarations, keeps what can't move safely, and checks that the new model's description
+  matches the old one before writing anything.
 - The Studio templates, the `%%fmu` notebook example, the MCP server's guide for AI agents, the
   home page and the PythonFMU migration guide use class-level declarations, and describe
   `register_variable` as the explicit style it still is.
 - **CMake presets** for the native wrapper: `cmake --workflow --preset release` from the
-  repository root configures and builds it in one command (CMake 3.25+),
-  against the active virtual environment's Python. `debug` and `coverage` (the CI coverage
+  repository root configures and builds it in one command (CMake 3.25+), against the
+  active virtual environment's Python. `debug` and `coverage` (the CI coverage
   job's flags) are there too, and IDEs that read presets list them.
-- **`pythonfmu3 migrate model.py`** rewrites an existing model's `register_variable` calls as
-  declarations, keeps what can't move safely, and checks that the new model's description
-  matches the old one before writing anything.
 
 ### Changed
 - **Faster Float64 arrays across the FMI boundary.** `fmi3SetFloat64` and `fmi3GetFloat64`
