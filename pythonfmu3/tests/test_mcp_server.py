@@ -128,10 +128,10 @@ def test_templates_edits_and_summaries(tmp_path):
         err, again = await call("copy_template", name="bouncing_ball")
         assert not err and again["saved"] == "bouncing_ball_2.py"
 
-        err, edited = await call("edit_model", path="bouncing_ball.py", old_text="self.e = 0.7",
-                                 new_text="self.e = 0.5")
+        err, edited = await call("edit_model", path="bouncing_ball.py", old_text="Parameter(0.7, tunable=True)",
+                                 new_text="Parameter(0.5, tunable=True)")
         assert not err and edited["replacements"] == 1 and edited["problems"] == []
-        assert "self.e = 0.5" in (workspace / "bouncing_ball.py").read_text()
+        assert "e: float = Parameter(0.5, tunable=True)" in (workspace / "bouncing_ball.py").read_text()
 
         err, msg = await call("edit_model", path="bouncing_ball.py", old_text="not in the file", new_text="x")
         assert err and "not found" in str(msg)
@@ -141,8 +141,8 @@ def test_templates_edits_and_summaries(tmp_path):
         err, sim = await call("simulate", path="bouncing_ball.py", stop_time=3.0)
         assert not err and set(sim["variables"]) == {"ball.h", "ball.v"}
         assert "not_shown" in sim and sim["events"] > 0
-        err, sim = await call("simulate", path="bouncing_ball.py", stop_time=3.0, variables=["ball.derv"])
-        assert not err and set(sim["variables"]) == {"ball.derv"}
+        err, sim = await call("simulate", path="bouncing_ball.py", stop_time=3.0, variables=["der(ball.v)"])
+        assert not err and set(sim["variables"]) == {"der(ball.v)"}
     run_session(workspace, steps)
 
 
@@ -194,3 +194,81 @@ def test_array_outputs_and_start_values(tmp_path):
         err, msg = await call("simulate", path="profile.py", stop_time=1.0, start_values={"gian": 2.0})
         assert msg["ok"] is False and "Unknown variable 'gian'" in msg["error"]
     run_session(workspace, steps)
+
+
+DECLARED_TANK = """import numpy as np
+from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
+
+
+class Tank(Fmi3Slave):
+    description = "A tank with a profile"
+
+    q_in: float = Input(0.5, unit="m3/s")
+    area: float = Parameter(2.0, unit="m2", tunable=True)
+    level: float = Output(1.0, unit="m")
+    profile: np.ndarray = Output(np.zeros(5), unit="m")
+
+    def do_step(self, current_time, step_size):
+        self.level += self.q_in / self.area * step_size
+        self.profile[:] = self.level
+        return True
+"""
+
+
+def test_agent_workflow_with_declared_variables(tmp_path):
+    """What an agent does after reading get_guide: write a declared model, check, simulate, edit, build."""
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    async def steps(session, call):
+        err, guide = await call("get_guide")
+        assert not err and "q_in: float = Input(" in guide and "register_variable" in guide
+
+        err, model = await call("write_model", path="tank.py", content=DECLARED_TANK)
+        assert not err and model["problems"] == [], model["problems"]
+        names = [v.split()[1] for v in model["variables"]]          # "0 time Float64 independent ..."
+        assert names == ["time", "q_in", "area", "level", "profile"]
+
+        err, sim = await call("simulate", path="tank.py", stop_time=2.0, start_values={"q_in": 1.0})
+        assert not err and sim["variables"]["level"]["final"] == pytest.approx(2.0)
+
+        err, edited = await call("edit_model", path="tank.py", old_text="Parameter(2.0,", new_text="Parameter(4.0,")
+        assert not err and edited["problems"] == []
+        err, sim = await call("simulate", path="tank.py", stop_time=2.0, start_values={"q_in": 1.0})
+        assert not err and sim["variables"]["level"]["final"] == pytest.approx(1.5)
+
+        if FmuBuilder.has_binary():
+            err, built = await call("build_fmu", path="tank.py")
+            assert not err and built["fmu"] == "build/Tank.fmu"
+            err, info = await call("inspect_fmu", path="build/Tank.fmu")
+            assert not err and info["ok"]
+            err, valid = await call("validate_fmu", path="build/Tank.fmu")
+            assert not err and valid["passed"]
+
+        # every template is clean and simulates
+        err, templates = await call("list_templates")
+        assert not err
+        assert len(templates["templates"]) == 7
+        for entry in templates["templates"]:
+            name = entry.split(":")[0]
+            err, copied = await call("copy_template", name=name)
+            assert not err and copied["problems"] == [], (name, copied["problems"])
+            err, sim = await call("simulate", path=copied["saved"], stop_time=1.0)
+            assert not err, (name, sim)
+    run_session(workspace, steps)
+
+
+def test_guide_example_is_a_working_model():
+    import textwrap
+
+    from pythonfmu3.mcp_server import GUIDE
+    from pythonfmu3.tests.test_docs import check_model
+
+    block = GUIDE.split("Writing a model by hand: declare each variable in the class body.\n\n")[1].split("\n\nRules:")[0]
+    namespace = {}
+    exec(textwrap.dedent(block), namespace)
+    tank = check_model(namespace["Tank"])
+    tank.q_in = 1.0
+    tank.do_step(0.0, 1.0)
+    assert tank.level == pytest.approx(1.5)
+    assert [v.name for v in tank.vars.values()] == ["time", "q_in", "area", "level"]

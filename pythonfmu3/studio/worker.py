@@ -6,13 +6,13 @@ is read as JSON from stdin; the response is written as JSON to stdout. Anything 
 model prints is captured and returned in the response's ``stdout`` field.
 """
 import contextlib
-import importlib.util
 import io
 import json
 import math
 import shutil
 import subprocess
 import sys
+import types
 import tempfile
 import traceback
 import zipfile
@@ -31,16 +31,24 @@ def load_model_class(path: Path):
     """Import the script in ``path`` and return its FMU class."""
     from pythonfmu3.builder import _find_slave_class
 
-    module_name = f"studio_model_{path.stem}"
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    module = importlib.util.module_from_spec(spec)
+    module = load_source(path, f"studio_model_{path.stem}")
+    return _find_slave_class(module, path)
+
+
+def load_source(path: Path, module_name: str):
+    """Run the script at ``path`` as a module, compiled from its current source. Importing it
+    would use ``__pycache__``, whose bytecode is keyed on the file's mtime in whole seconds and
+    its size: an edit of the same size within a second would run the old code."""
+    module = types.ModuleType(module_name)
+    module.__file__ = str(path)
     sys.modules[module_name] = module
     sys.path.insert(0, str(path.parent))
     try:
-        spec.loader.exec_module(module)
+        code = compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+        exec(code, module.__dict__)
     finally:
         sys.path.remove(str(path.parent))
-    return _find_slave_class(module, path)
+    return module
 
 
 def instantiate(cls, path: Path):
@@ -125,7 +133,8 @@ def run_checks(cls, instance, variables: List[Dict[str, Any]], xml_ok: Optional[
 
     if not any(v["causality"] == "independent" for v in variables):
         add("error", "Independent variable",
-            "FMI 3.0 expects time to be declared: register a Float64 with causality=Fmi3Causality.independent.")
+            "FMI 3.0 expects a time variable. Declare at least one variable at class level (time is then added "
+            "automatically), or register a Float64 with causality=Fmi3Causality.independent.")
 
     for v in variables:
         if v["type"] != "Float64" and v["variability"] in (None, "continuous"):
@@ -147,7 +156,8 @@ def run_checks(cls, instance, variables: List[Dict[str, Any]], xml_ok: Optional[
     for attr in METADATA:
         if attr in vars(cls) and isinstance(vars(cls)[attr], str) and getattr(instance, attr, None) is None:
             add("warning", f"Class attribute {attr!r} is ignored",
-                f"Set self.{attr} = ... in __init__ instead; class-level values don't reach the model description.")
+                f"This model only uses register_variable, which ignores class-level metadata: set self.{attr} = ... "
+                "in __init__, or declare the variables at class level (then class attributes are used).")
 
     if not interfaces_of(instance):
         add("error", "Interface", "The class must inherit Fmi3Slave (Co-Simulation) or a ModelExchange mixin.")

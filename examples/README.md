@@ -14,11 +14,16 @@ model imports (see [Running FMUs outside Python](../docs/install.md#running-fmus
 
 ## The examples
 
+Most examples register their variables with `register_variable` in `__init__`. The
+`*_declared.py` versions show the class-level declarations new models can use instead, and
+`pythonfmu3 migrate <script>` converts any of the others.
+
 | Script | Model | Interface | Shows | Extra packages |
 | --- | --- | --- | --- | --- |
 | `demoslave.py` | Resistor | Co-Simulation | A simple resistor: inputs, outputs, a tunable parameter and a String parameter | – |
 | `bouncingBall.py` | BouncingBall | Co-Simulation | Events handled inside `do_step` | – |
 | `bouncingBall_me.py` | BouncingBall | Model Exchange | State events with event indicators, units | – |
+| `bouncingBall_declared.py`, `bouncingBall_me_declared.py` | BouncingBall | Co-Simulation, Model Exchange | The same two models with their variables [declared at class level](../docs/variables.md) | – |
 | `dahlquist_me.py` | Dahlquist | Model Exchange | A single continuous state | – |
 | `dahlquist_me_cs.py` | Dahlquist | Model Exchange and Co-Simulation | One model supporting both interfaces | – |
 | `vanderpol_me.py` | VanDerPol | Model Exchange | Two coupled continuous states | – |

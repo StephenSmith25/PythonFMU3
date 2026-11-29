@@ -4,7 +4,9 @@
 PythonFMU3 started as a fork of it and exports FMI 3.0 Co-simulation and Model Exchange
 FMUs. A model is written the same way in both: a class that registers its attributes as
 variables and implements `do_step`. Most of the translation is renaming. This page lists
-the renames and the few behaviour changes to check.
+the renames and the few behaviour changes to check, then shows the shorter way PythonFMU3
+also offers: declaring the variables in the class body (see
+[Declaring variables](variables.md)).
 
 PythonFMU3 builds **FMI 3.0** FMUs only, so the simulator using them must support FMI 3.0
 (for example FMPy, OMSimulator or `fmusim`). If you still need FMI 2.0 FMUs, keep
@@ -21,10 +23,10 @@ PythonFMU for those; both packages can be installed side by side.
 | `Real` | `Float64` |
 | `Integer` | `Int32` (FMI 2.0 integers are 32-bit); `Int64` and `UInt64` also exist |
 | `Boolean`, `String` | unchanged |
-| time is implicit | register a `Float64` with `causality=Fmi3Causality.independent` |
+| time is implicit | declared models get a `time` variable automatically; with `register_variable` only, register a `Float64` with `causality=Fmi3Causality.independent` |
 | `setup_experiment(start_time, stop_time, tolerance)` | not called: use `enter_initialization_mode()` |
 | `do_step(...)` returns `bool` | returns `bool` or an `Fmi3StepResult` |
-| class attributes `author = ...`, `description = ...` | set them in `__init__` (`self.author = ...`) |
+| class attributes `author = ...`, `description = ...` | unchanged in a model that declares its variables; with `register_variable` only, set them in `__init__` (`self.author = ...`) |
 | `pythonfmu build -f model.py` | `pythonfmu3 build -f model.py` |
 | `pythonfmu deploy -f model.fmu` | `pythonfmu3 deploy -f model.fmu` |
 | `pythonfmu buildcsv` | not available |
@@ -37,7 +39,7 @@ the `requirements.txt`/`environment.yml` deployment, and the `--no-external-tool
 `--no-variable-step`, `--only-one-per-process`, `--handle-state` and
 `--serialize-state` build options.
 
-New in PythonFMU3: Model Exchange, `Int64`/`UInt64`/`Enumeration` variables, NumPy array
+New in PythonFMU3: class-level variable declarations (`u: float = Input(0.0)`), Model Exchange, `Int64`/`UInt64`/`Enumeration` variables, NumPy array
 variables, units, structural parameters and `Fmi3StepResult`. See the
 [Co-simulation](usage.md) and [Model Exchange](usageMX.md) pages.
 
@@ -55,8 +57,9 @@ migration is a good moment to fix it.
 
 ### 2. Declare time
 
-FMI 2.0 FMUs had an implicit time variable. In FMI 3.0 the independent variable is
-declared like any other, so register one and keep it up to date:
+FMI 2.0 FMUs had an implicit time variable. In FMI 3.0 the independent variable is a
+variable like any other. A model that declares its variables at class level gets it
+automatically (step 6). A model that keeps `register_variable` registers it itself:
 
 ```python skip
 self.time = 0.0
@@ -64,14 +67,16 @@ self.register_variable(Float64("time", causality=Fmi3Causality.independent,
                                variability=Fmi3Variability.continuous))
 ```
 
-In `do_step`, set `self.time = current_time + step_size`. Model Exchange classes must
-define `self.time` (the importer sets it).
+Either way, Co-Simulation importers keep their own clock; set
+`self.time = current_time + step_size` in `do_step` if you want the `time` variable to show
+it. In Model Exchange the importer sets `self.time`.
 
-### 3. Move class-level metadata into `__init__`
+### 3. Metadata
 
 PythonFMU read `author`, `description`, `license`, `version` and `copyright` from class
-attributes. PythonFMU3 only uses instance attributes, so class-level values are silently
-dropped from the model description. Set them after `super().__init__(**kwargs)`:
+attributes. A PythonFMU3 model that declares its variables does too, so nothing changes.
+A model that only uses `register_variable` ignores class-level values; set them after
+`super().__init__(**kwargs)` instead:
 
 ```python skip
 def __init__(self, **kwargs):
@@ -94,7 +99,17 @@ PythonFMU3 strips leading underscores when it looks up the attribute behind a va
 `Float64("_x")` reads and writes `self.x`, not `self._x`. Either rename such variables or
 pass `getter=` and `setter=` explicitly.
 
-### 6. Rebuild and test
+### 6. Declare the variables in the class body (optional)
+
+Once the model works with `register_variable`, `pythonfmu3 migrate` can rewrite it with
+class-level declarations: it moves what it safely can, keeps the rest, and checks the new
+model's description matches the old one before writing anything.
+
+```bash
+pythonfmu3 migrate model.py          # writes model_declared.py
+```
+
+### 7. Rebuild and test
 
 ```bash
 pip install pythonfmu3
@@ -147,7 +162,33 @@ class Integrator(Fmi2Slave):
         return True
 ```
 
-**After**: PythonFMU3 (FMI 3.0)
+**After**: PythonFMU3 (FMI 3.0), with declarations
+
+```python
+from pythonfmu3 import Fmi3Slave, Input, Output, Parameter
+
+
+class Integrator(Fmi3Slave):
+    author = "Jane Doe"                          # class attributes work as before
+    description = "Integrates its input"
+
+    u: float = Input(0.0)
+    gain: float = Parameter(1.0, tunable=True)
+    y: float = Output(0.0)
+    steps: int = Output(0)
+
+    def enter_initialization_mode(self):        # was setup_experiment
+        self.y = 0.0
+        self.steps = 0
+
+    def do_step(self, current_time, step_size):
+        self.y += self.gain * self.u * step_size
+        self.steps += 1
+        self.time = current_time + step_size    # time is registered for you
+        return True
+```
+
+**After**: PythonFMU3 (FMI 3.0), keeping `register_variable`
 
 ```python
 from pythonfmu3 import Fmi3Causality, Fmi3Slave, Fmi3Variability, Float64, Int32

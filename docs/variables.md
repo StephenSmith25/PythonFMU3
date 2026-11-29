@@ -25,7 +25,10 @@ Each line is one FMU variable. `power`, `T`, `C` and `G` are ordinary attributes
 methods (`self.T` is a `float`), and your editor and type checker see them that way. There's no
 `__init__`, no `register_variable` call, no `Unit` definition and no `time` variable to write:
 
-- **`time`** is registered for you, as the first variable (value reference 0).
+- **`time`** is registered for you, as the first variable (value reference 0). In Model
+  Exchange the importer sets it. Co-Simulation importers keep their own clock, so updating it
+  is optional: set `self.time = current_time + step_size` in `do_step` if you want the
+  variable to show the current time.
 - **Units** written as strings (`"W"`, `"kg/s"`, `"W/(m2.K)"`) get their `UnitDefinitions` entry
   automatically.
 - **Metadata** comes from the class attributes `author`, `description`, `version`, `license`

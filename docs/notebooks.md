@@ -25,19 +25,11 @@ Load the extension once per notebook, then start a cell with `%%fmu`:
 ```ipython
 %%fmu
 class Tank(Fmi3Slave):
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.time = 0.0
-        self.q_in = 0.2
-        self.level = 1.0
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent,
-                                       variability=Fmi3Variability.continuous))
-        self.register_variable(Float64("q_in", causality=Fmi3Causality.input, start=0.2))
-        self.register_variable(Float64("level", causality=Fmi3Causality.output))
+    q_in: float = Input(0.2)
+    level: float = Output(1.0)
 
     def do_step(self, current_time, step_size):
         self.level += self.q_in * step_size
-        self.time = current_time + step_size
         return True
 ```
 

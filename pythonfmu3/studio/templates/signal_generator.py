@@ -1,30 +1,18 @@
 """Test-bench signal source: sine, square or ramp, selected by an integer mode."""
 import math
 
-from pythonfmu3 import Fmi3Causality, Fmi3Slave, Fmi3Variability, Float64, Int32
+from pythonfmu3 import Fmi3Slave, Output, Parameter
 
 
 class SignalGenerator(Fmi3Slave):
+    author = "PythonFMU3 Studio template"
+    description = "Sine (mode 0), square (1) or ramp (2) signal"
 
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.author = "PythonFMU3 Studio template"
-        self.description = "Sine (mode 0), square (1) or ramp (2) signal"
-
-        self.time = 0.0
-        self.mode = 0
-        self.amplitude = 1.0
-        self.frequency = 0.5
-        self.offset = 0.0
-        self.y = 0.0
-
-        tunable = dict(causality=Fmi3Causality.parameter, variability=Fmi3Variability.tunable)
-        self.register_variable(Float64("time", causality=Fmi3Causality.independent, variability=Fmi3Variability.continuous))
-        self.register_variable(Int32("mode", start=0, **tunable))
-        self.register_variable(Float64("amplitude", start=1.0, **tunable))
-        self.register_variable(Float64("frequency", start=0.5, **tunable))
-        self.register_variable(Float64("offset", start=0.0, **tunable))
-        self.register_variable(Float64("y", causality=Fmi3Causality.output))
+    mode: int = Parameter(0, tunable=True)
+    amplitude: float = Parameter(1.0, tunable=True)
+    frequency: float = Parameter(0.5, tunable=True)
+    offset: float = Parameter(0.0, tunable=True)
+    y: float = Output(0.0)
 
     def do_step(self, current_time, step_size):
         t = current_time + step_size

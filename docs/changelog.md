@@ -11,6 +11,9 @@
   class attributes `author`, `description` and the rest fill in the metadata. Values are plain
   attributes at run time. `register_variable` still works, unchanged, and mixes with
   declarations. See [Declaring variables](variables.md).
+- The Studio templates, the `%%fmu` notebook example, the MCP server's guide for AI agents, the
+  home page and the PythonFMU migration guide use class-level declarations, and describe
+  `register_variable` as the explicit style it still is.
 - **`pythonfmu3 migrate model.py`** rewrites an existing model's `register_variable` calls as
   declarations, keeps what can't move safely, and checks that the new model's description
   matches the old one before writing anything.
@@ -23,6 +26,10 @@
   that override `get_float64`/`set_float64`, and models without numpy work as before.
 
 ### Fixed
+- PythonFMU3 Studio, the MCP server, `%%fmu` and `pythonfmu3 migrate` could run the previous
+  version of a model after an edit that kept the file's size within the same second (Python's
+  bytecode cache can't tell them apart), so an AI agent's `edit_model` followed by `simulate`
+  could report results for the old code. They now always run the current source.
 - An importer that called an FMI function PythonFMU3 doesn't support (such as
   `fmi3GetFloat32`, `fmi3GetClock` or `fmi3GetBinary`) crashed. Those functions now
   return `fmi3Error` and log a message.
