@@ -186,7 +186,7 @@ jobs:
           PYTHONFMU3_REQUIRE_FMPY: '1'
         run: |
           pytest pythonfmu3 --cov --cov-report=term --cov-report=xml:coverage-python.xml \
-            --cov-fail-under=90
+            --cov-fail-under=91
 
       - name: C++ coverage
         run: |
