@@ -16,6 +16,8 @@ pip install -e ".[mcp,notebook]" fmpy pytest
 # which the builder copies into every FMU.
 cmake -S pythonfmu3/pythonfmu-export -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
+# or, with CMake 3.25+, from the repository root (presets: release, debug, coverage):
+#   cmake --workflow --preset release
 
 # Tests (wrapper must be built first)
 pytest pythonfmu3

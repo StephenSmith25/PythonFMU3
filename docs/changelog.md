@@ -14,6 +14,10 @@
 - The Studio templates, the `%%fmu` notebook example, the MCP server's guide for AI agents, the
   home page and the PythonFMU migration guide use class-level declarations, and describe
   `register_variable` as the explicit style it still is.
+- **CMake presets** for the native wrapper: `cmake --workflow --preset release` from the
+  repository root configures and builds it in one command (CMake 3.25+),
+  against the active virtual environment's Python. `debug` and `coverage` (the CI coverage
+  job's flags) are there too, and IDEs that read presets list them.
 - **`pythonfmu3 migrate model.py`** rewrites an existing model's `register_variable` calls as
   declarations, keeps what can't move safely, and checks that the new model's description
   matches the old one before writing anything.
