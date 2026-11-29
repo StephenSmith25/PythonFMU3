@@ -16,7 +16,7 @@ set(sources
         pythonfmu/PySlaveInstance.cpp
         )
 
-set(BINARY_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/../resources/binaries/${TARGET_PLATFORM}")
+set(BINARY_OUTPUT_DIR "${PROJECT_SOURCE_DIR}/../resources/binaries/${TARGET_PLATFORM}")
 
 if (WIN32)
   # Windows: a single library, linked against the version-independent python3.dll.

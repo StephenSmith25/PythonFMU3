@@ -30,9 +30,20 @@ cmake --build build --config Release
 pip install -e .            # or: pip install .
 ```
 
-On Windows, add `-A x64` to the first `cmake` command for a 64-bit build. The library is
-written to `pythonfmu3/resources/binaries/<platform>/`, for example `aarch64-darwin` on
-Apple Silicon, and every FMU you build from then on includes it.
+On Windows, add `-A x64` to the first `cmake` command for a 64-bit build.
+
+With CMake 3.25 or later, the presets in `CMakePresets.json` do the configure and build
+steps in one command from the repository root, against the active virtual environment's
+Python:
+
+```bash
+cmake --workflow --preset release    # also: debug, and coverage on Linux and macOS
+```
+
+IDEs that read CMake presets (VS Code, CLion, Visual Studio) list the same three.
+
+Either way, the library is written to `pythonfmu3/resources/binaries/<platform>/`, for
+example `aarch64-darwin` on Apple Silicon, and every FMU you build from then on includes it.
 
 If `pip install -e .` fails with "editable mode currently requires a setuptools-based
 build", your pip is too old: run `python -m pip install --upgrade pip` first.

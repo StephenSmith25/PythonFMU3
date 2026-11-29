@@ -21,6 +21,9 @@ __pycache__
 .pytest_cache
 dist/
 build/
+build-cov/
+build-debug/
+CMakeUserPresets.json
 
 /**/.ipynb_checkpoints
 
