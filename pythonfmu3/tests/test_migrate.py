@@ -12,6 +12,8 @@ from pythonfmu3.migrate import MigrationError, migrate_source
 
 HERE = Path(__file__).parent
 ROOT = HERE.parents[1]
+# examples/ is in the repository, not in the installed package (conda-forge tests that)
+needs_examples = pytest.mark.skipif(not (ROOT / "examples").is_dir(), reason="examples/ is only in a source checkout")
 
 # Every example and test model: the migration either leaves it alone or produces a model whose
 # description matches (migrate_source raises MigrationError otherwise).
@@ -41,6 +43,7 @@ def _write(tmp_path, body, name="model.py"):
     return path
 
 
+@needs_examples
 def test_migrated_bouncing_ball(tmp_path):
     result = migrate_source(ROOT / "examples/bouncingBall_me.py")
     text = result.text
@@ -143,6 +146,7 @@ needs_wrapper = pytest.mark.skipif(
 
 
 @needs_wrapper
+@needs_examples
 @pytest.mark.parametrize("example, scenario", [("bouncingBall.py", "bouncing_ball_cs"),
                                                ("bouncingBall_me.py", "bouncing_ball_me")])
 def test_migrated_fmu_runs_identically(tmp_path, example, scenario):

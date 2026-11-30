@@ -145,13 +145,18 @@ jobs:
       - name: Run the Tests
         env:
           PYTHONFMU3_REQUIRE_FMPY: '1'
+        # set -e: without it, a failing pytest followed by another command left the job green
+        # (and `cd python-wheel` failing went unnoticed: the artifact unpacks into the workspace).
+        # The tests run outside the checkout, so they import the installed wheel, as users and
+        # conda-forge do, instead of the source tree.
         run: |
+          set -euo pipefail
           pip install -r requirements.txt
-          cd python-wheel
-          pip install pythonfmu3*.whl
-          pip install fmpy
-          pytest --pyargs pythonfmu3
-          cd ..
+          pip install ./pythonfmu3-*.whl
+          mkdir -p ../pytest-run
+          cd ../pytest-run
+          python -c "import sys, pythonfmu3; print(pythonfmu3.__file__); sys.exit('site-packages' not in pythonfmu3.__file__)"
+          pytest --pyargs pythonfmu3 -p no:cacheprovider
         shell: bash -l {0}
 
   coverage:
