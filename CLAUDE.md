@@ -70,6 +70,8 @@ runs the same thing locally.
 - Every bug fix comes with a test that fails without the fix. Check that it does.
 - Never weaken, skip or delete a failing test to make a change pass. Ask first.
 - Skipped tests are not a pass: install fmpy, or run with `PYTHONFMU3_REQUIRE_FMPY=1`.
+- CI's test jobs (and conda-forge) run the installed wheel from outside the checkout. A test
+  that reads files from the repository (`examples/`, `docs/`) must skip when they're absent.
 - CI fails below the coverage floors in the `coverage` job. Don't lower them; raise them
   when coverage goes up.
 - Run the full suite before saying a task is done. For wrapper or builder changes, also

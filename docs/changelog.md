@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- The installed package's test suite (`pytest --pyargs pythonfmu3`, as conda-forge runs it)
+  passes again: tests that read `examples/` from the repository skip when it isn't there, and
+  one test accepted only the error message Python 3.12 and later give.
+
 ## 1.4.0 (2026-11-29)
 
 ### Added

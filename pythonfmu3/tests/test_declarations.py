@@ -1,5 +1,6 @@
 """Variables declared at class level (Input, Output, Parameter, Local, Constant, State)."""
 import importlib.util
+import re
 import subprocess
 import sys
 import zipfile
@@ -15,6 +16,8 @@ from pythonfmu3.declarations import derivative_unit, make_unit, parse_unit
 
 HERE = Path(__file__).parent
 EXAMPLES = HERE.parents[1] / "examples"
+# examples/ is in the repository, not in the installed package (conda-forge tests that)
+needs_examples = pytest.mark.skipif(not EXAMPLES.is_dir(), reason="examples/ is only in a source checkout")
 
 
 def by_name(model):
@@ -199,6 +202,7 @@ def test_state_creates_its_derivative():
     assert m.get_number_of_continuous_states() == 1
 
 
+@needs_examples
 def test_bouncing_ball_model_description_matches_the_old_style():
     def load(name):
         spec = importlib.util.spec_from_file_location(name, EXAMPLES / f"{name}.py")
@@ -327,8 +331,13 @@ def _define(body: str):
     ("    t = Output(1.0, type=list)", "type must be one of"),
 ])
 def test_definition_errors(body, message):
-    with pytest.raises((TypeError, RuntimeError), match=message):
+    with pytest.raises((TypeError, RuntimeError)) as caught:
         _define(body)
+    # Python 3.11 wraps an error raised in __set_name__ in a RuntimeError ("Error calling
+    # __set_name__ ..."), with ours as its cause; 3.12 and later raise ours directly
+    error = caught.value
+    messages = [str(error)] + ([str(error.__cause__)] if isinstance(error, RuntimeError) and error.__cause__ else [])
+    assert any(re.search(message, m) for m in messages), messages
 
 
 def test_string_arrays_and_repr():
@@ -404,6 +413,7 @@ def _trajectory(script: Path, scenario: str, dest: Path):
 
 
 @needs_wrapper
+@needs_examples
 @pytest.mark.parametrize("old, new, scenario", [
     ("bouncingBall", "bouncingBall_declared", "bouncing_ball_cs"),
     ("bouncingBall_me", "bouncingBall_me_declared", "bouncing_ball_me"),
