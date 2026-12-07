@@ -186,9 +186,17 @@ jobs:
           pip install -r requirements.txt
           pip install -e ".[mcp,notebook]" fmpy pytest "pytest-cov>=6" "coverage>=7.10" gcovr
 
+      - name: Download a standalone Python for the embedding tests
+        # Same minor version as this job's Python: test_embedded_python.py copies numpy into it
+        run: |
+          curl -sSfL -o standalone.tar.gz \
+            https://github.com/astral-sh/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz
+          mkdir standalone && tar xzf standalone.tar.gz -C standalone
+
       - name: Run the tests with coverage
         env:
           PYTHONFMU3_REQUIRE_FMPY: '1'
+          PYTHONFMU3_STANDALONE_PYTHON: ${{ github.workspace }}/standalone/python
         run: |
           pytest pythonfmu3 --cov --cov-report=term --cov-report=xml:coverage-python.xml \
             --cov-fail-under=91

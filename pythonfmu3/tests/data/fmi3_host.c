@@ -1,5 +1,6 @@
 /* Minimal non-Python FMI 3 importer used by test_non_python_host.py.
-   usage: fmi3_host <fmu library> <resources dir>  (runs pythonslave.py for 3 steps) */
+   usage: fmi3_host <fmu library> <resources dir> [<value reference> <expected value>]
+   Runs 3 steps of 0.5 s, then checks one Float64 (default: pythonslave.py's realOut, 6 = 1.5). */
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,9 +24,10 @@ int main(int argc, char** argv) {
     fmi3ExitInitializationMode(c);
     fmi3Boolean ehn, term, early; fmi3Float64 last;
     for (int i = 0; i < 3; i++) fmi3DoStep(c, i * 0.5, 0.5, fmi3True, &ehn, &term, &early, &last);
-    fmi3ValueReference vr = 6; fmi3Float64 out = -1;
+    fmi3ValueReference vr = argc > 3 ? (fmi3ValueReference)atoi(argv[3]) : 6;
+    fmi3Float64 expected = argc > 4 ? atof(argv[4]) : 1.5, out = -1;
     fmi3Status st = fmi3GetFloat64(c, &vr, 1, &out, 1);
     printf("status %d realOut %g\n", st, out);
     fmi3FreeInstance(c);
-    return (st == fmi3OK && out == 1.5) ? 0 : 3;
+    return (st == fmi3OK && out == expected) ? 0 : 3;
 }
