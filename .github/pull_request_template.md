@@ -12,3 +12,4 @@
 - [ ] User-facing change added to the top section of `docs/changelog.md`
 - [ ] Docs updated if usage changed (`docs/`, `README.md`)
 - [ ] A decision others should know about is recorded in `docs/dev/decisions.md`
+- [ ] Changed how a build or run works: updated `docs/dev/architecture.md`
