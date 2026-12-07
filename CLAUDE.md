@@ -50,6 +50,10 @@ runs the same thing locally.
 - `docs/`: MkDocs site (Read the Docs). `docs/changelog.md` is the changelog.
 - `docs/dev/decisions.md`: why things are the way they are. Read it before changing
   behaviour it covers; add an entry when a PR makes such a decision.
+- `docs/dev/architecture.md`: how a build and a run flow through the code, station by
+  station. Read it first when working out where a change belongs. If a PR changes what a
+  station does, update that station in the same PR; `test_architecture_doc.py` fails when
+  a code reference in it no longer exists.
 
 ## Gotchas
 
