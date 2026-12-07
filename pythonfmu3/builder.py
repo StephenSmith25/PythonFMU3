@@ -128,6 +128,8 @@ class FmuBuilder:
         project_files: Iterable[FilePath] = (),
         documentation_folder: Optional[FilePath] = None,
         terminals : Optional[FilePath] = None,
+        embed_python: Optional[FilePath] = None,
+        embed_packages: Iterable[str] = (),
         **options,
     ) -> Path:
         script_file = Path(script_file)
@@ -160,9 +162,18 @@ class FmuBuilder:
                 )
 
         module_name = script_file.stem
+        embed_packages = list(embed_packages or ())
+        if embed_packages and embed_python is None:
+            raise ValueError("--embed-package needs --embed-python: packages go into the embedded Python")
 
-        with tempfile.TemporaryDirectory(prefix="pythonfmu_") as tempd:
+        with tempfile.TemporaryDirectory(prefix="pythonfmu_") as tempd, \
+                tempfile.TemporaryDirectory(prefix="pythonfmu_python_") as python_dir:
             temp_dir = Path(tempd)
+            standalone = None
+            if embed_python is not None:
+                from .embed import check, find_standalone
+                standalone = find_standalone(embed_python, Path(python_dir))
+                check(standalone, embed_packages)   # before anything is written
             shutil.copy2(script_file, temp_dir)
 
             # Embed pythonfmu in the FMU so it does not need to be included
@@ -275,6 +286,13 @@ class FmuBuilder:
                             relative_f = f.relative_to(documentation_folder)
                             zip_fmu.write(f, arcname=(documentation / relative_f))
 
+                # A standalone Python (and packages) in resources/python: runs without Python installed
+                if standalone is not None:
+                    from .embed import embed
+                    size = embed(zip_fmu, standalone, embed_packages)
+                    logger.info("embedded Python %s from %s (%.0f MB uncompressed)",
+                                ".".join(map(str, standalone.version)), standalone.home, size / 1e6)
+
                 if terminals is not None:
                     terminalsFolder = Path("terminalsAndIcons")
                     zip_fmu.write(terminals, arcname=(terminalsFolder / terminals.name))
@@ -313,6 +331,25 @@ def create_command_parser(parser: argparse.ArgumentParser):
         "--doc",
         dest="documentation_folder",
         help="Documentation folder to include in the FMU.",
+        default=None
+    )
+
+    parser.add_argument(
+        "--embed-python",
+        dest="embed_python",
+        metavar="STANDALONE",
+        help="Embed this standalone Python (a folder, or a python-build-standalone install_only .tar.gz) "
+             "in the FMU, so it runs without Python installed. Linux and macOS.",
+        default=None
+    )
+
+    parser.add_argument(
+        "--embed-package",
+        dest="embed_packages",
+        metavar="NAME",
+        action="append",
+        help="Copy this installed package, and the packages it requires, into the embedded Python "
+             "(repeatable). Needs --embed-python with the same Python version as the build.",
         default=None
     )
 

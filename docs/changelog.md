@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+- **FMUs that run without Python installed** (Linux; macOS expected to work, not yet tested).
+  `pythonfmu3 build -f model.py --embed-python <standalone> --embed-package numpy` puts a
+  relocatable Python (a python-build-standalone `install_only` build) and the named packages
+  from the build environment into the FMU's `resources/python`. The Linux/macOS shim loads it
+  in preference to any other Python, isolated from the machine's own. See
+  [Running without Python installed](dependencies.md#running-without-python-installed).
+
 ### Fixed
 - The installed package's test suite (`pytest --pyargs pythonfmu3`, as conda-forge runs it)
   passes again: tests that read `examples/` from the repository skip when it isn't there, and

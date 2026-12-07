@@ -12,6 +12,10 @@
 //      library, and resolves the FMI functions it implements.
 //
 // libpython is searched for in this order:
+//   - a Python embedded in the FMU (built with --embed-python): resources/python, described
+//     by resources/python/pythonfmu_embedded.txt. It is used on its own, isolated from any
+//     other Python on the machine: PYTHONHOME points at it, PYTHONPATH and the user's
+//     site-packages are ignored. If it can't be loaded, nothing else is tried;
 //   - the PYTHONFMU_PYTHON_LIBRARY environment variable (a full path),
 //   - resources/pythonfmu_libpython.txt (written by the builder: the library of the
 //     Python that built the FMU, one candidate path per line),
@@ -98,6 +102,20 @@ std::vector<std::string> libpythonCandidates(const std::string& resources)
     return candidates;
 }
 
+// The embedded Python's libpython: resources/python/pythonfmu_embedded.txt names it relative
+// to resources/python. Returns the full path, or "" if the FMU has no embedded Python.
+std::string embeddedLibpython(const std::string& resources)
+{
+    if (resources.empty()) return {};
+    std::ifstream manifest(resources + "/python/pythonfmu_embedded.txt");
+    std::string line;
+    while (std::getline(manifest, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (!line.empty() && line[0] != '#') return resources + "/python/" + line;
+    }
+    return {};
+}
+
 void report(fmi3InstanceEnvironment env, fmi3LogMessageCallback logMessage, const std::string& msg)
 {
     if (logMessage != nullptr) logMessage(env, fmi3Fatal, "logStatusFatal", msg.c_str());
@@ -110,10 +128,25 @@ bool ensureBackendLoaded(fmi3String resourcePath, fmi3InstanceEnvironment env, f
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_loaded) return true;
 
+    const std::string resources = resourceDirectory(resourcePath);
+    const std::string embedded = pythonAlreadyAvailable() ? std::string() : embeddedLibpython(resources);
+    if (!embedded.empty()) {
+        // Before Python starts: it reads these when the backend initialises it.
+        setenv("PYTHONHOME", (resources + "/python").c_str(), 1);
+        unsetenv("PYTHONPATH");
+        setenv("PYTHONNOUSERSITE", "1", 1);
+        if (dlopen(embedded.c_str(), RTLD_NOW | RTLD_GLOBAL) == nullptr || !pythonAlreadyAvailable()) {
+            const char* err = dlerror();
+            report(env, logMessage, "PythonFMU3: unable to load the Python embedded in the FMU (" + embedded +
+                "): " + (err ? err : "loaded, but Py_IsInitialized not found"));
+            return false;
+        }
+    }
+
     if (!pythonAlreadyAvailable()) {
         std::ostringstream errors;
         bool found = false;
-        for (const auto& candidate : libpythonCandidates(resourceDirectory(resourcePath))) {
+        for (const auto& candidate : libpythonCandidates(resources)) {
             if (dlopen(candidate.c_str(), RTLD_NOW | RTLD_GLOBAL) != nullptr && pythonAlreadyAvailable()) {
                 found = true;
                 break;

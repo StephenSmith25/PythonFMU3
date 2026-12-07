@@ -4,7 +4,25 @@ Short records of why PythonFMU3 works the way it does. Newest first. Each entry:
 decision, why, and what it rules out. Add one when a PR settles a question someone might
 otherwise reopen; mark an entry *Open* while it's undecided.
 
-## 2026-11-29: Variables can be declared at class level
+## 2026-12-07: An FMU can embed its own Python (Linux and macOS)
+
+`--embed-python` copies a relocatable standalone Python into `resources/python`, and the shim
+loads it before trying any other Python. When it is present it is used alone: if it fails to
+load, the shim reports that and does not fall back, so an FMU never silently runs on a
+different interpreter from the one it ships. The embedded interpreter is isolated by setting
+`PYTHONHOME`, unsetting `PYTHONPATH` and setting `PYTHONNOUSERSITE` in the importer's process
+before Python starts. These are process-wide, but a native importer has no Python of its own
+for them to disturb; when the importer already runs Python (FMPy), the embedded copy is
+skipped and the host's interpreter and packages are used, as before.
+
+Packages come from the build environment (`importlib.metadata`: each distribution's recorded
+files plus its non-extra requirements), not from a resolver or a download, so the build
+needs no network and embeds exactly what the model was developed against. That is why the
+standalone Python must have the build's major.minor version, checked before anything is
+written. Windows is not supported yet: the Windows library links `python3.dll` at load time,
+so embedding there needs a delay-loaded DLL and a search path set before the first call.
+
+
 
 `h: float = Output(1.0, unit="m")` in the class body declares a variable. The helpers return a
 declaration object typed `Any`, so the annotation stays the plain Python type and editors see

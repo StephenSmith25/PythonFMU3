@@ -1,6 +1,7 @@
 # Dependencies
 
-PythonFMU3 doesn't package a Python environment inside the FMU. The FMU runs in a
+By default PythonFMU3 doesn't package a Python environment inside the FMU (to do that, see
+[Running without Python installed](#running-without-python-installed)). The FMU runs in a
 Python installation on the machine that simulates it, so that Python needs the packages
 your model imports (NumPy, SciPy, a machine-learning library, ...).
 
@@ -46,6 +47,40 @@ itself carries its own copy of the `pythonfmu3` package.
   venv aren't found unless you add its `site-packages` folder to `PYTHONPATH`, for example
   `export PYTHONPATH=/path/to/venv/lib/python3.12/site-packages`.
 - **Windows:** the Python that provides the `python3.dll` found on the `PATH`.
+
+## Running without Python installed
+
+On Linux (and, untested so far, macOS) an FMU can carry its own Python, so the machine that
+runs it needs no Python at all: useful for native importers on clusters or locked-down
+workstations.
+
+**1. Get a standalone Python** of the same version (major.minor) as the Python you build
+with. The `install_only` builds of
+[python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases)
+are relocatable and include the shared `libpython` the FMU needs, for example
+`cpython-3.13.0+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz`.
+
+**2. Build with `--embed-python`,** naming the packages your model imports with
+`--embed-package`. Each is copied from the environment running the build, with the packages
+it requires:
+
+```bash
+pythonfmu3 build -f my_model.py --embed-python cpython-3.13.0+...-install_only.tar.gz --embed-package numpy
+```
+
+The interpreter, a trimmed standard library and the packages go into the FMU's
+`resources/python`. Expect about 14 MB for a model using only the standard library and about
+31 MB with NumPy, against under 1 MB without embedding.
+
+**How it runs:** a native importer loads the embedded Python in preference to any other, with
+`PYTHONHOME` pointing at it and `PYTHONPATH` and the user's site-packages ignored, so the FMU
+behaves the same on every machine. These environment variables are set in the importer's
+process. A Python-based importer such as FMPy already has an interpreter, so it runs the
+FMU with its own Python and packages, and the embedded copy is not used.
+
+**Limits:** the standalone Python must match the build's Python version, because compiled
+packages only work with the version they were built for, and the FMU only runs on the
+platform it was built on. Windows is not supported yet.
 
 ## Keeping dependencies light
 
